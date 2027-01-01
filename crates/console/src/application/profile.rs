@@ -9,8 +9,6 @@ use ::alloc::vec::Vec;
 use ::core::clone::Clone;
 use ::core::convert::From;
 use ::core::iter::{self, Iterator};
-#[cfg(feature = "graphics")]
-use ::core::option::Option::Some;
 use ::core::option::Option::{self, None};
 use ::core::result::Result::{self, Err, Ok};
 
@@ -59,32 +57,8 @@ impl Welcome {
             .iter()
             .map(|(action, _)| action.label)
             .collect::<Vec<_>>();
-        let selection = terminal::Select {
-            label: "Get started",
-            options: &labels,
-            disabled: &[],
-            default: 0,
-            hint: None,
-        };
-        #[cfg(feature = "graphics")]
-        let selected = if let Some(image) = self.image {
-            terminal::banner_select(
-                terminal::ImageBanner {
-                    image:
-                        terminal::ImageSource::Embedded(
-                            image,
-                        ),
-                    title: self.title,
-                    subtitle: self.subtitle,
-                    details: self.details,
-                },
-                selection,
-            )?
-        } else {
-            self.text_menu(selection)?
-        };
-        #[cfg(not(feature = "graphics"))]
-        let selected = self.text_menu(selection)?;
+        let selected =
+            terminal::screen::choose(&labels)?;
         Ok(actions[selected]
             .1
             .clone())
@@ -121,20 +95,6 @@ impl Welcome {
                 }
             })
             .collect()
-    }
-
-    fn text_menu(
-        &self,
-        selection: terminal::Select<'_>,
-    ) -> Result<usize, Error> {
-        terminal::output(self.title)?;
-        terminal::output(self.subtitle)?;
-        for (label, value) in self.details {
-            terminal::output(&::std::format!(
-                "{label}: {value}"
-            ))?;
-        }
-        terminal::input(selection)
     }
 }
 

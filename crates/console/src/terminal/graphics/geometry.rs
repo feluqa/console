@@ -12,17 +12,35 @@ use ::std::result::Result::Ok;
 use ::std::string::String;
 
 /// Physical width and height of one terminal cell.
-pub(super) struct CellSize {
+pub(in crate::terminal) struct CellSize {
     width: f64,
     height: f64,
 }
 
 impl CellSize {
-    pub(super) fn ratio(&self) -> f64 {
+    pub(in crate::terminal) fn ratio(&self) -> f64 {
         self.height / self.width
     }
 
-    pub(super) fn measure() -> Self {
+    pub(in crate::terminal) fn reported() -> f64 {
+        terminal::window_size()
+            .ok()
+            .filter(|s| {
+                s.width > 0
+                    && s.height > 0
+                    && s.columns > 0
+                    && s.rows > 0
+            })
+            .map(|s| {
+                (f64::from(s.height)
+                    / f64::from(s.rows))
+                    / (f64::from(s.width)
+                        / f64::from(s.columns))
+            })
+            .unwrap_or(2.0)
+    }
+
+    pub(in crate::terminal) fn measure() -> Self {
         // The terminal's pixel geometry is authoritative.
         if let Ok(size) = terminal::window_size()
             && size.width > 0
@@ -133,7 +151,7 @@ fn query_cell_size() -> Option<CellSize> {
 }
 
 /// Convert source aspect ratio into physical rows.
-pub(super) fn rows_for(
+pub(in crate::terminal) fn rows_for(
     width: usize,
     source_ratio: f64,
     cell_ratio: f64,

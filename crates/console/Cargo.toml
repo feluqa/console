@@ -19,9 +19,10 @@ graphics = ["dep:image", "dep:rustix"]
 inventory = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm_0_29"] }
+unicode-width = "0.2"
+unicode-segmentation = "1"
 shlex = "2"
-cliclack = { version = "0.5", default-features = false }
-prompt-style = { package = "console", version = "0.16" }
 feluqa-console-macros = { version = "0.1.0", path = "../macros" }
 syn = { version = "2", features = ["full"], optional = true }
 

@@ -13,7 +13,8 @@ extern crate core;
 extern crate std;
 
 use feluqa::console::{
-    Color, MakeConsole, Profile, paint,
+    Color, MakeConsole, Profile, Welcome,
+    WelcomeAction, paint,
 };
 use std::format;
 use std::option::Option::{None, Some};
@@ -35,7 +36,26 @@ const PROFILES: &[Profile] = &[Profile {
             )
         )
     }),
-    welcome: None,
+    welcome: Some(Welcome {
+        image: Some(::std::include_bytes!("logo.png")),
+        title: "Feluqa Console Demo",
+        subtitle: "A declarative terminal application",
+        details: &[("Version", "0.1.0")],
+        actions: &[
+            WelcomeAction {
+                label: "Create a new product",
+                command: "prompts",
+            },
+            WelcomeAction {
+                label: "Read the development guide",
+                command: "guide",
+            },
+            WelcomeAction {
+                label: "View all commands",
+                command: "help",
+            },
+        ],
+    }),
     options: &[],
     examples: &["hello", "add 2 3", "prompts"],
     footer: None,

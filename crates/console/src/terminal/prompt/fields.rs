@@ -1,35 +1,32 @@
 //! Text, selection and confirmation state machines.
 
+use super::editor::Editor;
 use super::options::{
     Confirm, MultiSelect, Select, TextInput,
 };
-use super::session::{Action, Field};
-use super::theme::PromptTheme;
-use crate::cliclack::{
-    StringCursor, Theme, ThemeState,
-};
+use super::{Action, Field};
 use crate::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers,
 };
+use crate::terminal::screen::FieldView;
 use ::std::clone::Clone;
 use ::std::default::Default;
 use ::std::iter::Iterator;
-use ::std::matches;
-use ::std::option::Option::Some;
+use ::std::option::Option::{self, Some};
 use ::std::string::{String, ToString};
 use ::std::vec::Vec;
 
 /// A line of text and its original input configuration.
 pub(super) struct TextField<'a> {
     pub(super) config: TextInput<'a>,
-    cursor: StringCursor,
+    cursor: Editor,
 }
 
 impl<'a> TextField<'a> {
     pub(super) fn new(config: TextInput<'a>) -> Self {
         Self {
             config,
-            cursor: StringCursor::default(),
+            cursor: Editor::default(),
         }
     }
 }
@@ -37,35 +34,35 @@ impl<'a> TextField<'a> {
 impl Field for TextField<'_> {
     type Answer = String;
 
-    fn body(
+    fn snapshot(
         &self,
-        theme: &PromptTheme,
-        state: &ThemeState,
-    ) -> String {
+        label: &str,
+        hint: Option<&str>,
+    ) -> FieldView {
+        let mut view = FieldView::new(
+            label,
+            hint,
+            self.cursor
+                .value(),
+        );
         if self
             .cursor
             .is_empty()
-            && matches!(
-                state,
-                ThemeState::Active
-                    | ThemeState::Error(_)
-            )
-            && let Some(value) = self
+        {
+            view.value = self
                 .config
                 .placeholder
                 .or(self
                     .config
                     .default)
-        {
-            let mut placeholder =
-                StringCursor::default();
-            placeholder.extend(value);
-            return theme.format_placeholder(
-                state,
-                &placeholder,
-            );
+                .unwrap_or("")
+                .to_string();
         }
-        theme.format_input(state, &self.cursor)
+        view.cursor = Some(
+            self.cursor
+                .position(),
+        );
+        view
     }
 
     fn key(&mut self, key: KeyEvent) -> Action<String> {
@@ -97,7 +94,7 @@ impl Field for TextField<'_> {
                 }
                 return Action::Submit(
                     self.cursor
-                        .to_string(),
+                        .value(),
                 );
             }
             KeyCode::Char('a') if control => self
@@ -176,25 +173,40 @@ fn navigate(
 impl Field for SelectField<'_> {
     type Answer = usize;
 
-    fn body(
+    fn snapshot(
         &self,
-        theme: &PromptTheme,
-        state: &ThemeState,
-    ) -> String {
-        self.config
+        label: &str,
+        hint: Option<&str>,
+    ) -> FieldView {
+        let mut view = FieldView::new(
+            label,
+            hint,
+            self.config
+                .options[self.current]
+                .to_string(),
+        );
+        for (i, value) in self
+            .config
             .options
             .iter()
             .enumerate()
-            .map(|(index, label)| {
-                theme.format_select_item(
-                    state,
-                    index == self.current,
-                    label,
-                    "",
-                )
-            })
-            .collect()
+        {
+            view.choice(
+                value,
+                i == self.current,
+                i == self.current,
+                false,
+            );
+        }
+        for value in self
+            .config
+            .disabled
+        {
+            view.choice(value, false, false, true);
+        }
+        view
     }
+
     fn key(&mut self, key: KeyEvent) -> Action<usize> {
         if key.code == KeyCode::Enter {
             return Action::Submit(self.current);
@@ -223,13 +235,32 @@ impl ConfirmField {
 }
 impl Field for ConfirmField {
     type Answer = bool;
-    fn body(
+    fn snapshot(
         &self,
-        theme: &PromptTheme,
-        state: &ThemeState,
-    ) -> String {
-        theme.format_confirm(state, self.selected)
+        label: &str,
+        hint: Option<&str>,
+    ) -> FieldView {
+        let mut view = FieldView::new(
+            label,
+            hint,
+            if self.selected { "Yes" } else { "No" }
+                .to_string(),
+        );
+        view.choice(
+            "Yes",
+            self.selected,
+            self.selected,
+            false,
+        );
+        view.choice(
+            "No",
+            !self.selected,
+            !self.selected,
+            false,
+        );
+        view
     }
+
     fn key(&mut self, key: KeyEvent) -> Action<bool> {
         match key.code {
             KeyCode::Char('y' | 'Y') => {
@@ -272,27 +303,39 @@ impl<'a> MultiField<'a> {
 }
 impl Field for MultiField<'_> {
     type Answer = Vec<usize>;
-    fn body(
+    fn snapshot(
         &self,
-        theme: &PromptTheme,
-        state: &ThemeState,
-    ) -> String {
-        self.config
+        label: &str,
+        hint: Option<&str>,
+    ) -> FieldView {
+        let answer = self
+            .selected
+            .iter()
+            .map(|index| {
+                self.config
+                    .options[*index]
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut view =
+            FieldView::new(label, hint, answer);
+        for (i, value) in self
+            .config
             .options
             .iter()
             .enumerate()
-            .map(|(index, label)| {
-                theme.format_multiselect_item(
-                    state,
-                    self.selected
-                        .contains(&index),
-                    index == self.current,
-                    label,
-                    "",
-                )
-            })
-            .collect()
+        {
+            view.choice(
+                value,
+                i == self.current,
+                self.selected
+                    .contains(&i),
+                false,
+            );
+        }
+        view
     }
+
     fn key(
         &mut self,
         key: KeyEvent,

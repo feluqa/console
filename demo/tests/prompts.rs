@@ -1,336 +1,283 @@
 #![no_implicit_prelude]
 #![deny(unused_must_use)]
-#![deny(missing_docs)]
 #![deny(unsafe_code)]
 #![cfg(target_os = "linux")]
 
-//! Exercise actual prompts in a Linux pseudo-terminal.
+//! Test the actual prompt state in an emulated PTY.
 
 extern crate std;
+extern crate vt100;
 use ::std::convert::From;
 use ::std::io::{Read, Write};
-use ::std::iter::{Extend, Iterator};
-use ::std::process::{Command, Stdio};
+use ::std::iter::Iterator;
+use ::std::num::NonZeroU16;
+use ::std::process::{
+    Child, ChildStdin, Command, Stdio,
+};
+use ::std::string::String;
 use ::std::sync::mpsc::{self, Receiver};
+use ::std::thread::{self, JoinHandle};
 use ::std::time::{Duration, Instant};
 use ::std::vec::Vec;
-use ::std::{assert, assert_eq, env, thread};
+use ::std::{assert, assert_eq, env};
 
-/// Match visible bytes without depending on ANSI
-/// styling.
-fn contains(bytes: &[u8], text: &[u8]) -> bool {
-    bytes
-        .windows(text.len())
-        .any(|window| window == text)
+struct Terminal {
+    child: Child,
+    input: ChildStdin,
+    receiver: Receiver<Vec<u8>>,
+    reader: JoinHandle<()>,
+    parser: ::vt100::Parser,
+    transcript: Vec<u8>,
 }
 
-/// Wait for a real prompt before sending navigation
-/// keys.
-fn wait_for(
-    receiver: &Receiver<Vec<u8>>,
-    transcript: &mut Vec<u8>,
-    text: &[u8],
-) {
-    let deadline =
-        Instant::now() + Duration::from_secs(8);
-    while !contains(transcript, text)
-        && Instant::now() < deadline
-    {
-        if let ::std::result::Result::Ok(chunk) =
-            receiver
-                .recv_timeout(Duration::from_millis(50))
-        {
-            transcript.extend(chunk);
+impl Terminal {
+    fn new(unicode: bool) -> Self {
+        let mut command = Command::new("script");
+        if unicode {
+            command.env_remove("NO_COLOR");
+        } else {
+            command.env("NO_COLOR", "1");
         }
-    }
-    assert!(
-        contains(transcript, text),
-        "Prompt not rendered"
-    );
-}
-
-/// Send keystrokes using the system PTY test harness.
-fn exercise(
-    cancel: bool,
-    unicode: bool,
-    resize: bool,
-) -> Vec<u8> {
-    // `script` only provides the test's controlling
-    // TTY.
-    // The actual interactive program is the Rust
-    // binary.
-    let mut command = Command::new("script");
-    if unicode {
-        command.env_remove("NO_COLOR");
-    } else {
-        command.env("NO_COLOR", "1");
-    }
-    let mut child = command
-        .args([
+        let mut child = command.args([
             "-qefc",
-            "printf 'PTY:%s\\n' \"$(tty)\"; stty cols 80 rows 40; exec \"$FELUQA_TEST_DEMO\" prompts",
+            "printf 'PTY:%s\\n' \"$(tty)\"; stty cols 80 rows 40; exec \"$DEMO\" prompts",
             "/dev/null",
         ])
-        .env(
-            "FELUQA_TEST_DEMO",
-            env!("CARGO_BIN_EXE_demo"),
-        )
+        .env("DEMO", env!("CARGO_BIN_EXE_demo"))
         .env("TERM", "xterm-256color")
-        .env("COLUMNS", "80")
         .env("LC_ALL", "C.UTF-8")
-        .env("CLICOLOR", "0")
-        .env_remove("FELUQA_ASCII")
         .env_remove("CI")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .expect("Start PTY test harness");
-    let mut writer = child
-        .stdin
-        .take()
-        .expect("PTY input");
-    let mut reader = child
-        .stdout
-        .take()
-        .expect("PTY output");
-    let (sender, receiver) = mpsc::channel();
-    let reader_thread = thread::spawn(move || {
-        let mut buffer = [0u8; 4096];
-        while let ::std::result::Result::Ok(count) =
-            reader.read(&mut buffer)
-        {
-            if count == 0
-                || sender
-                    .send(buffer[..count].to_vec())
-                    .is_err()
+        .spawn().unwrap();
+        let input = child
+            .stdin
+            .take()
+            .unwrap();
+        let mut output = child
+            .stdout
+            .take()
+            .unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            let mut buffer = [0; 8192];
+            while let ::std::result::Result::Ok(count) =
+                output.read(&mut buffer)
             {
-                break;
+                if count == 0
+                    || sender
+                        .send(buffer[..count].to_vec())
+                        .is_err()
+                {
+                    break;
+                }
             }
-        }
-    });
-    let mut transcript = Vec::new();
-    wait_for(
-        &receiver,
-        &mut transcript,
-        b"Product name",
-    );
-    if resize {
-        let text =
-            ::std::string::String::from_utf8_lossy(
-                &transcript,
+        });
+        let parser = ::vt100::Parser::new(
+            NonZeroU16::new(40).unwrap(),
+            NonZeroU16::new(80).unwrap(),
+            0,
+        );
+        let mut terminal = Self {
+            child,
+            input,
+            receiver,
+            reader,
+            parser,
+            transcript: Vec::new(),
+        };
+        terminal.wait("Product name");
+        terminal
+    }
+
+    fn wait(&mut self, text: &str) -> String {
+        let deadline =
+            Instant::now() + Duration::from_secs(8);
+        loop {
+            let contents = self
+                .parser
+                .screen()
+                .contents();
+            if contents.contains(text) {
+                return contents;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Missing {text}"
             );
-        let device = text
+            self.receive();
+        }
+    }
+
+    fn receive(&mut self) {
+        if let ::std::result::Result::Ok(bytes) = self
+            .receiver
+            .recv_timeout(Duration::from_millis(50))
+        {
+            self.parser
+                .process(&bytes);
+            self.transcript
+                .extend_from_slice(&bytes);
+        }
+    }
+
+    fn send(&mut self, keys: &[u8]) {
+        self.input
+            .write_all(keys)
+            .unwrap();
+        self.input
+            .flush()
+            .unwrap();
+    }
+
+    fn resize(&mut self, width: u16) {
+        let transcript =
+            String::from_utf8_lossy(&self.transcript);
+        let path = transcript
             .lines()
             .find_map(|line| line.strip_prefix("PTY:"))
-            .expect("PTY device")
+            .unwrap()
             .trim();
-        assert!(device.starts_with("/dev/pts/"));
-        let device =
-            ::std::string::String::from(device);
-        writer
-            .write_all(b"Alice")
-            .expect("Type name");
-        writer
-            .flush()
-            .expect("Flush input");
-        wait_for(&receiver, &mut transcript, b"Alice");
-        let status = Command::new("stty")
-            .args(["-F", &device, "cols", "34"])
-            .status()
-            .expect("Resize live terminal");
-        assert!(status.success());
-        let mut resized = Vec::new();
-        let border =
-            ::std::format!("+{}+", "-".repeat(31));
-        wait_for(
-            &receiver,
-            &mut resized,
-            border.as_bytes(),
+        let device = String::from(path);
+        self.parser
+            .set_size(
+                NonZeroU16::new(40).unwrap(),
+                NonZeroU16::new(width).unwrap(),
+            );
+        assert!(
+            Command::new("stty")
+                .args([
+                    "-F",
+                    &device,
+                    "cols",
+                    &::std::format!("{width}")
+                ])
+                .status()
+                .unwrap()
+                .success()
         );
-        assert!(contains(&resized, b"Alice"));
-        transcript.extend(resized);
-        writer
-            .write_all(b"\r")
-            .expect("Submit name");
-        writer
-            .flush()
-            .expect("Flush input");
-    } else {
-        writer
-            .write_all(b"Alice\r")
-            .expect("Type name");
-        writer
-            .flush()
-            .expect("Flush input");
+        // Allow the actual resize event and redraw.
+        let until =
+            Instant::now() + Duration::from_millis(350);
+        while Instant::now() < until {
+            self.receive();
+        }
     }
-    wait_for(
-        &receiver,
-        &mut transcript,
-        b"Desktop (coming soon)",
-    );
-    for _ in 0..3 {
-        writer
-            .write_all(b"\x1b[B")
-            .expect("Down arrow");
-        writer
-            .flush()
-            .expect("Flush input");
-        thread::sleep(Duration::from_millis(80));
-    }
-    if cancel {
-        writer
-            .write_all(b"\x03")
-            .expect("Cancel");
-    } else {
-        writer
-            .write_all(b"\r")
-            .expect("Select target");
-        writer
-            .flush()
-            .expect("Flush input");
-        wait_for(
-            &receiver,
-            &mut transcript,
-            b"Create product?",
-        );
-        writer
-            .write_all(b"\r")
-            .expect("Confirm");
-    }
-    writer
-        .flush()
-        .expect("Flush input");
-    let deadline =
-        Instant::now() + Duration::from_secs(8);
-    let status = loop {
-        if let ::std::option::Option::Some(status) =
-            child
-                .try_wait()
-                .expect("Read exit")
+
+    fn finish(mut self, cancel: bool) -> String {
+        self.send(if cancel { b"\x03" } else { b"\r" });
+        let exit = self
+            .child
+            .wait()
+            .unwrap();
+        self.reader
+            .join()
+            .unwrap();
+        for bytes in self
+            .receiver
+            .try_iter()
         {
-            break status;
+            self.transcript
+                .extend_from_slice(&bytes);
         }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            ::std::panic!("PTY test timeout");
-        }
-        thread::sleep(Duration::from_millis(30));
-    };
-    reader_thread
-        .join()
-        .expect("Collect terminal transcript");
-    for chunk in receiver.try_iter() {
-        transcript.extend(chunk);
+        assert_eq!(
+            exit.code(),
+            ::std::option::Option::Some(if cancel {
+                130
+            } else {
+                0
+            })
+        );
+        String::from_utf8_lossy(&self.transcript)
+            .into_owned()
     }
-    assert_eq!(
-        status.code(),
-        ::std::option::Option::Some(if cancel {
-            130
-        } else {
-            0
-        })
-    );
-    transcript
 }
 
-/// Disabled choices never receive focus or submission.
 #[test]
 fn disabled_options_are_not_selectable() {
-    let data = exercise(false, false, false);
-    assert!(contains(
-        &data,
-        b"(-) Desktop (coming soon)"
-    ));
-    // Both hints are inside their input frames.
-    assert!(contains(
-        &data,
-        b"|  Choose a unique product name."
-    ));
-    assert!(contains(
-        &data,
-        b"|  Choose the product platform."
-    ));
-    // Only the first two prompts share a rail.
-    let rail = b"\x1b[?25h|\r\n\x1b[?25l";
-    assert_eq!(
-        data.windows(rail.len())
-            .filter(|line| *line == rail)
-            .count(),
-        1
-    );
-    // Ordinary text separates the independent confirm.
-    let text = b"Ready to create your product.";
-    assert!(contains(&data, text));
-    assert!(contains(
-        &data,
-        b"product.\r\n\r\n\x1b[?25l*  Create product?"
-    ));
-    assert!(contains(&data, b", true"));
-    assert!(!contains(&data, b"> (*) Desktop"));
-    assert!(!contains(&data, b"Alice: Desktop"));
+    let mut terminal = Terminal::new(false);
+    terminal.send(b"Alice\r");
+    terminal.wait("Desktop (coming soon)");
+    let view =
+        terminal.wait("Choose the product platform.");
+    assert!(view.contains("(-) Desktop (coming soon)"));
     assert!(
-        contains(&data, b"Alice: Web")
-            || contains(&data, b"Alice: CLI")
+        view.contains("Choose a unique product name.")
     );
     assert!(
-        data.iter()
-            .all(|byte| byte.is_ascii())
+        view.contains("Choose the product platform.")
     );
+    terminal.send(b"\x1b[B\x1b[B\x1b[B");
+    terminal.send(b"\r");
+    let view = terminal.wait("Create product?");
+    assert!(
+        view.contains("Ready to create your product.")
+    );
+    let receipt = terminal.finish(false);
+    assert!(receipt.contains("Alice: CLI, true"));
 }
 
-/// A cancelled prompt prints only one ASCII diagnostic.
 #[test]
 fn cancellation_is_rendered_once() {
-    let data = exercise(true, false, false);
+    let mut terminal = Terminal::new(false);
+    terminal.send(b"Alice\r");
+    terminal.wait("Product target");
+    let receipt = terminal.finish(true);
     assert_eq!(
-        data.windows(9)
-            .filter(|window| *window == b"Cancelled")
+        receipt
+            .matches("Cancelled")
             .count(),
         1
     );
-    assert!(
-        data.iter()
-            .all(|byte| byte.is_ascii())
-    );
+    assert!(receipt.is_ascii());
 }
 
-/// The Unicode palette connects the same components.
 #[test]
 fn rounded_frames_share_the_connecting_rail() {
-    let data = exercise(false, true, false);
-    let rail =
-        "\x1b[1B\r\u{2502}\r\n\x1b[?25l".as_bytes();
-    assert_eq!(
-        data.windows(rail.len())
-            .filter(|line| *line == rail)
-            .count(),
-        1
+    let mut terminal = Terminal::new(true);
+    terminal.send(b"Alice\r");
+    let view = terminal.wait("Product target");
+    assert!(view.contains('├'));
+    assert!(view.contains('╯'));
+    terminal.send(b"\r");
+    let view = terminal.wait("Create product?");
+    let before_confirmation = view
+        .split("Create product?")
+        .next()
+        .unwrap();
+    assert!(
+        before_confirmation
+            .contains("Ready to create your product.")
     );
-    assert!(contains(&data, "\u{256e}".as_bytes()));
-    // The final frame must close rather than join.
-    let end = ::std::format!(
-        "\u{2570}{}\u{256f}\r\n\x1b[?25hAlice:",
-        "\u{2500}".repeat(66)
-    );
-    assert!(contains(&data, end.as_bytes()));
-    let corner = "\x1b[1A\r\u{251c}".as_bytes();
-    assert_eq!(
-        data.windows(corner.len())
-            .filter(|line| *line == corner)
-            .count(),
-        1
-    );
-    assert!(contains(&data, "\u{2570}".as_bytes()));
+    let _receipt = terminal.finish(false);
 }
 
-/// Narrowing an active field retains its typed value.
 #[test]
 fn live_resize_preserves_input() {
-    let data = exercise(false, false, true);
+    let mut terminal = Terminal::new(false);
+    terminal.send(b"Alce\x1b[D\x1b[D");
+    terminal.wait("Alce");
+    terminal.resize(34);
+    terminal.resize(80);
+    terminal.send(b"i\r");
+    let view = terminal.wait("Product target");
+    assert!(view.contains("Alice"));
+    terminal.resize(34);
     assert!(
-        contains(&data, b"Alice: CLI")
-            || contains(&data, b"Alice: Web")
+        terminal
+            .parser
+            .screen()
+            .contents()
+            .contains("Alice")
     );
+    terminal.resize(80);
+    assert!(
+        terminal
+            .parser
+            .screen()
+            .contents()
+            .contains("Alice")
+    );
+    let _receipt = terminal.finish(true);
 }

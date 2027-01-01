@@ -6,9 +6,10 @@ mod graphics;
 #[cfg(feature = "graphics")]
 pub use graphics::{
     ImageBanner, ImageSource, TerminalImage, banner,
-    banner_select, image,
+    image,
 };
 mod prompt;
+pub(crate) mod screen;
 pub mod stepper;
 mod timer;
 use crate::std::clone::Clone;
@@ -178,7 +179,7 @@ fn paint_stream(
     color: Color,
     enabled: bool,
 ) -> String {
-    if !enabled {
+    if !enabled || screen::active() {
         return String::from(value);
     }
     let (rgb, indexed, legacy) = match color {
@@ -231,7 +232,6 @@ pub(crate) fn diagnostic(
     color: Color,
     message: &str,
 ) {
-    prompt::reset_sequence();
     let label = paint_error(mark, color);
     let mut lines =
         wrap(message, columns().saturating_sub(5))
@@ -318,7 +318,9 @@ fn badge(label: &str, style: OutputStyle) -> String {
 
 /// Write a command result to stdout, safely on pipes.
 pub fn output(message: &str) -> Result<(), Error> {
-    prompt::reset_sequence();
+    if screen::active() {
+        return screen::append(message);
+    }
     let result =
         writeln!(io::stdout().lock(), "{message}");
     match result {
@@ -346,14 +348,20 @@ pub fn echo(message: &str, style: OutputStyle) {
 
 /// Write diagnostics to stderr, never to stdout.
 fn emit_status(message: &str, style: OutputStyle) {
-    prompt::reset_sequence();
+    if screen::active() {
+        let _ = screen::status(message, style);
+        return;
+    }
     eprint!("{}", status_block(message, style));
     let _ = io::stderr().flush();
 }
 
 /// Write a blank line.
 pub fn blank_line() {
-    prompt::reset_sequence();
+    if screen::active() {
+        let _ = screen::append("");
+        return;
+    }
     println!();
 }
 
@@ -444,6 +452,12 @@ pub fn error(message: &str) {
 /// Display a titled callout using portable terminal
 /// formatting.
 pub fn callout(label: &str, content: &str) {
+    if screen::active() {
+        let _ = screen::append(&crate::std::format!(
+            "{label}\n{content}"
+        ));
+        return;
+    }
     let width = columns();
     eprintln!(
         "{}\n{}\n{content}",
@@ -800,4 +814,26 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) {
             ));
         }
     }
+}
+
+/// Temporarily give a native operation the terminal.
+/// Interactive pages are restored when it returns.
+pub fn with_terminal<T>(
+    action: impl ::std::ops::FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    screen::handoff(action)
+}
+
+/// Present a direct interactive command within its
+/// declared product identity. Agent calls keep streams.
+pub fn with_page<T>(
+    welcome: &crate::Welcome,
+    operation: impl ::std::ops::FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    if !cursor_controls_enabled()
+        || !io::stdout().is_terminal()
+    {
+        return operation();
+    }
+    screen::page(welcome, operation)
 }

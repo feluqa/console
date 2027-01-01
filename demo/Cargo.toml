@@ -11,7 +11,10 @@ name = "demo"
 path = "src/main.rs"
 
 [dependencies]
-console = { package = "feluqa-console", path = "../crates/console" }
+console = { package = "feluqa-console", path = "../crates/console", features = ["graphics"] }
 
 [build-dependencies]
 console = { package = "feluqa-console", path = "../crates/console", features = ["build"] }
+
+[dev-dependencies]
+vt100 = "0.18.1"

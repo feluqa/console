@@ -11,7 +11,6 @@
 //! product has compiled and linked.
 
 extern crate alloc;
-extern crate cliclack;
 extern crate core;
 extern crate crossterm;
 extern crate feluqa_console_macros;
@@ -19,7 +18,7 @@ extern crate feluqa_console_macros;
 extern crate image;
 /// Registration backend used by the command macros.
 pub extern crate inventory;
-extern crate prompt_style;
+extern crate ratatui;
 #[cfg(all(feature = "graphics", unix))]
 extern crate rustix;
 extern crate self as feluqa_console;
@@ -27,6 +26,8 @@ extern crate shlex;
 extern crate std;
 #[cfg(feature = "build")]
 extern crate syn;
+extern crate unicode_segmentation;
+extern crate unicode_width;
 
 pub use feluqa_console_macros::command;
 
@@ -64,11 +65,11 @@ pub use terminal::{
     OutputStyle, Select, TextInput, blank_line,
     callout, colors_enabled, columns, echo, error,
     info, input, interactive, mode, output, paint,
-    success, table, warning,
+    success, table, warning, with_page, with_terminal,
 };
 
 #[cfg(feature = "graphics")]
 pub use terminal::{
     ImageBanner, ImageSource, TerminalImage, banner,
-    banner_select, image,
+    image,
 };

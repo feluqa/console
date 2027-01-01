@@ -154,16 +154,19 @@ impl<'a> CommandContext<'a> {
         binary: &str,
         arguments: &[S],
     ) -> CommandResult {
-        let status = std::process::Command::new(
-            self.locate_binary(binary)?,
-        )
-        .args(arguments)
-        .status()
-        .map_err(|error| {
-            Error::failure(alloc::format!(
-                "Could not run {binary}: {error}"
-            ))
-        })?;
+        let status =
+            crate::terminal::with_terminal(|| {
+                std::process::Command::new(
+                self.locate_binary(binary)?,
+            )
+            .args(arguments)
+            .status()
+            .map_err(|error| {
+                Error::failure(alloc::format!(
+                    "Could not run {binary}: {error}"
+                ))
+            })
+            })?;
         if status.success() {
             Ok(())
         } else {

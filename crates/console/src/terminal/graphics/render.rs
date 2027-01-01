@@ -40,9 +40,9 @@ impl<'a> From<&'a str> for TerminalImage<'a> {
 }
 
 /// The same raster rows are used by images and banners.
-pub(super) struct Raster {
-    pub(super) width: usize,
-    pub(super) rows: Vec<String>,
+pub(in crate::terminal) struct Raster {
+    pub(in crate::terminal) width: usize,
+    cells: Vec<Vec<PixelCell>>,
 }
 
 impl Raster {
@@ -70,12 +70,20 @@ impl Raster {
         .map_err(|error| {
             Error::failure(error.to_string())
         })?;
+        Self::from_decoded(&decoded, width, ratio)
+    }
+
+    pub(in crate::terminal) fn from_decoded(
+        decoded: &::image::DynamicImage,
+        width: usize,
+        ratio: f64,
+    ) -> Result<Self, Error> {
         let aspect = decoded.height() as f64
             / decoded.width() as f64;
         let height = rows_for(width, aspect, ratio);
-        if height > 512 {
+        if height > 512 || width == 0 {
             return Err(Error::usage(
-                "Image height exceeds 512 rows",
+                "Invalid raster dimensions",
             ));
         }
         let pixels = decoded
@@ -86,50 +94,126 @@ impl Raster {
             )
             .to_rgba8();
 
-        let mut rows = Vec::new();
+        let mut cells = Vec::new();
         for y in (0..pixels.height()).step_by(2) {
-            let mut row = String::new();
+            let mut sampled = Vec::new();
             for x in 0..pixels.width() {
-                row.push_str(&cell(
-                    pixels
+                let cell = PixelCell {
+                    top: pixels
                         .get_pixel(x, y)
                         .0,
-                    pixels
+                    bottom: pixels
                         .get_pixel(x, y + 1)
                         .0,
-                ));
+                };
+                sampled.push(cell);
             }
-            rows.push(row);
+            cells.push(sampled);
         }
-        Ok(Self { width, rows })
+        Ok(Self { width, cells })
+    }
+
+    pub(super) fn ansi_rows(&self) -> Vec<String> {
+        self.cells
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(PixelCell::ansi)
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Paint the same sampled pixels into a cell buffer.
+    pub(in crate::terminal) fn draw(
+        &self,
+        buffer: &mut ::ratatui::buffer::Buffer,
+        x: u16,
+        y: u16,
+    ) {
+        use ::ratatui::style::Color;
+        for (row, cells) in self
+            .cells
+            .iter()
+            .enumerate()
+        {
+            for (col, pixel) in cells
+                .iter()
+                .enumerate()
+            {
+                let pos =
+                    (x + col as u16, y + row as u16);
+                if let ::std::option::Option::Some(
+                    cell,
+                ) = buffer.cell_mut(pos)
+                {
+                    let (glyph, fg, bg) = pixel.parts();
+                    cell.set_char(glyph);
+                    cell.set_fg(fg.map_or(
+                        Color::Reset,
+                        |c| {
+                            Color::Rgb(c[0], c[1], c[2])
+                        },
+                    ));
+                    cell.set_bg(bg.map_or(
+                        Color::Reset,
+                        |c| {
+                            Color::Rgb(c[0], c[1], c[2])
+                        },
+                    ));
+                }
+            }
+        }
     }
 }
 
-/// Render two vertical pixels into one terminal cell.
-fn cell(top: [u8; 4], bottom: [u8; 4]) -> String {
-    match (top[3] >= 128, bottom[3] >= 128) {
-        (false, false) => String::from(" "),
-        (true, false) => format!(
-            "\x1b[38;2;{};{};{}m\u{2580}\x1b[0m",
-            top[0], top[1], top[2]
-        ),
-        (false, true) => format!(
-            "\x1b[38;2;{};{};{}m\u{2584}\x1b[0m",
-            bottom[0], bottom[1], bottom[2]
-        ),
-        (true, true) => {
-            let foreground = format!(
-                "38;2;{};{};{}",
-                top[0], top[1], top[2]
-            );
-            let background = format!(
-                "48;2;{};{};{}",
-                bottom[0], bottom[1], bottom[2]
-            );
-            format!(
-                "\x1b[{foreground};{background}m\u{2580}\x1b[0m"
-            )
+struct PixelCell {
+    top: [u8; 4],
+    bottom: [u8; 4],
+}
+
+impl PixelCell {
+    fn parts(
+        &self,
+    ) -> (char, Option<[u8; 4]>, Option<[u8; 4]>) {
+        use ::std::option::Option::Some;
+        match (
+            self.top[3] >= 128,
+            self.bottom[3] >= 128,
+        ) {
+            (false, false) => (' ', None, None),
+            (true, false) => {
+                ('▀', Some(self.top), None)
+            }
+            (false, true) => {
+                ('▄', Some(self.bottom), None)
+            }
+            (true, true) => {
+                ('▀', Some(self.top), Some(self.bottom))
+            }
         }
+    }
+
+    fn ansi(&self) -> String {
+        let (glyph, fg, bg) = self.parts();
+        let mut text = String::new();
+        if let ::std::option::Option::Some(c) = fg {
+            text.push_str(&format!(
+                "\x1b[38;2;{};{};{}m",
+                c[0], c[1], c[2]
+            ));
+        }
+        if let ::std::option::Option::Some(c) = bg {
+            text.push_str(&format!(
+                "\x1b[48;2;{};{};{}m",
+                c[0], c[1], c[2]
+            ));
+        }
+        text.push(glyph);
+        if fg.is_some() || bg.is_some() {
+            text.push_str("\x1b[0m");
+        }
+        text
     }
 }
 
@@ -151,7 +235,7 @@ pub fn image<'a>(
     let ratio = CellSize::measure().ratio();
     let raster =
         Raster::render(config.source, width, ratio)?;
-    for row in raster.rows {
+    for row in raster.ansi_rows() {
         terminal::output(&row)?;
     }
     Ok(())

@@ -1,0 +1,691 @@
+//! Layout and drawing of a complete logical page.
+
+use super::model::{Content, FieldView};
+use crate::Welcome;
+use ::ratatui::Frame;
+use ::ratatui::layout::Rect;
+use ::ratatui::style::{Color, Modifier, Style};
+use ::ratatui::text::{Line, Span};
+use ::ratatui::widgets::Paragraph;
+use ::std::cmp::Ord;
+use ::std::convert::From;
+use ::std::default::Default;
+use ::std::format;
+use ::std::iter::{IntoIterator, Iterator};
+use ::std::option::Option::{self, None, Some};
+use ::std::string::{String, ToString};
+use ::std::vec::Vec;
+use ::unicode_segmentation::UnicodeSegmentation;
+use ::unicode_width::UnicodeWidthStr;
+
+/// Allocate bounded image and text regions, considering
+/// both physical terminal dimensions.
+pub(super) fn regions(
+    area: Rect,
+    image: bool,
+    aspect: f64,
+    ratio: f64,
+) -> (Option<Rect>, Rect) {
+    let w = area.width;
+    let h = area.height;
+    let side = w >= 64 && h >= 12;
+    let max_width = if side {
+        (w / 2).min(56)
+    } else {
+        w.saturating_sub(2)
+            .min(36)
+    };
+    let max_rows = if side {
+        h.saturating_sub(2)
+    } else {
+        h.saturating_sub(13)
+            .min(h / 3)
+    };
+    let width = max_width.min(
+        ((f64::from(max_rows) * ratio / aspect).floor())
+            as u16,
+    );
+    if !image || width < 8 {
+        return (None, area);
+    }
+    let height = ((f64::from(width) * aspect / ratio)
+        .round() as u16)
+        .max(1);
+    if side {
+        let left =
+            Rect::new(area.x, area.y, width, height);
+        let gap = width + 4;
+        return (
+            Some(left),
+            Rect::new(
+                area.x + gap,
+                area.y,
+                w.saturating_sub(gap),
+                h,
+            ),
+        );
+    }
+    let left = Rect::new(
+        area.x + (w - width) / 2,
+        area.y,
+        width,
+        height,
+    );
+    let top = height + 1;
+    (
+        Some(left),
+        Rect::new(
+            area.x,
+            area.y + top,
+            w,
+            h.saturating_sub(top),
+        ),
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Palette {
+    accent: Style,
+    muted: Style,
+    green: Style,
+    warning: Style,
+    error: Style,
+    plain: Style,
+}
+
+impl Palette {
+    pub(super) fn new(color: bool) -> Self {
+        let tone = |rgb| {
+            if color {
+                Style::default().fg(rgb)
+            } else {
+                Style::default()
+            }
+        };
+        Self {
+            accent: tone(Color::Rgb(40, 200, 184)),
+            muted: tone(Color::Rgb(165, 170, 178)),
+            green: tone(Color::Rgb(75, 205, 130)),
+            warning: tone(Color::Rgb(245, 190, 76)),
+            error: tone(Color::Rgb(241, 111, 111)),
+            plain: Style::default(),
+        }
+    }
+}
+
+/// Split by visible terminal cells, including long words.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    use ::unicode_width::UnicodeWidthChar;
+    let mut rows = Vec::new();
+    for line in text.split('\n') {
+        let mut row = String::new();
+        let mut used = 0;
+        for ch in line.chars() {
+            if ch.is_control() {
+                continue;
+            }
+            let cells = ch
+                .width()
+                .unwrap_or(0);
+            if cells > width {
+                continue;
+            }
+            if used + cells > width {
+                rows.push(row);
+                row = String::new();
+                used = 0;
+            }
+            row.push(ch);
+            used += cells;
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+fn styled(
+    text: &str,
+    width: usize,
+    style: Style,
+    rows: &mut Vec<Line<'static>>,
+) {
+    for part in wrap(text, width) {
+        rows.push(Line::styled(part, style));
+    }
+}
+
+/// Draw the identity and reserve space for the action.
+fn identity(
+    welcome: &Welcome,
+    width: usize,
+    height: usize,
+    colors: Palette,
+) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
+    if height < 6 {
+        return rows;
+    }
+    styled(
+        welcome.title,
+        width,
+        colors.accent,
+        &mut rows,
+    );
+    if height < 11 {
+        return rows;
+    }
+    styled(
+        welcome.subtitle,
+        width,
+        colors.plain,
+        &mut rows,
+    );
+    rows.push(Line::default());
+    for (label, value) in welcome.details {
+        if rows.len() + 6 >= height {
+            break;
+        }
+        let text = format!("{label:<14}{value}");
+        styled(&text, width, colors.muted, &mut rows);
+    }
+    rows.push(Line::default());
+    rows
+}
+
+/// A single cursor is represented by its reversed cell.
+fn edit_line(
+    field: &FieldView,
+    width: usize,
+    colors: Palette,
+) -> Line<'static> {
+    let Some(cursor) = field.cursor else {
+        return Line::raw(
+            field
+                .value
+                .to_string(),
+        );
+    };
+    let cursor = cursor.min(
+        field
+            .value
+            .len(),
+    );
+    let (before, after) = field
+        .value
+        .split_at(cursor);
+    let mut left = before;
+    while left.width() >= width.max(1) {
+        let ch = left
+            .chars()
+            .next()
+            .unwrap_or(' ');
+        left = &left[ch.len_utf8()..];
+    }
+    let head = after
+        .graphemes(true)
+        .next()
+        .unwrap_or(" ");
+    let tail = if after.is_empty() {
+        ""
+    } else {
+        &after[head.len()..]
+    };
+    let mut spans = Vec::new();
+    spans.push(Span::raw(left.to_string()));
+    spans.push(Span::styled(
+        head.to_string(),
+        colors
+            .plain
+            .add_modifier(Modifier::REVERSED),
+    ));
+    let available = width.saturating_sub(
+        left.width()
+            + head
+                .to_string()
+                .width(),
+    );
+    spans.push(Span::raw(
+        wrap(tail, available)
+            .into_iter()
+            .next()
+            .unwrap_or_default(),
+    ));
+    Line::from(spans)
+}
+
+/// Add an input snapshot; return the focused row.
+fn field_lines(
+    field: &FieldView,
+    width: usize,
+    colors: Palette,
+    connected: bool,
+    rows: &mut Vec<Line<'static>>,
+) -> usize {
+    let mark = if field.accepted { "+" } else { "*" };
+    let border = if ::std::env::var_os("FELUQA_ASCII")
+        .is_some()
+        || ::std::env::var_os("NO_COLOR").is_some()
+    {
+        ("|", "-", "+", "+", "+")
+    } else {
+        ("│", "─", "╮", "╰", "╯")
+    };
+    let inner = width
+        .saturating_sub(4)
+        .max(1);
+    let title = format!("{mark}  {} ", field.label);
+    let title = wrap(
+        &title,
+        width
+            .saturating_sub(1)
+            .max(1),
+    )
+    .into_iter()
+    .next()
+    .unwrap_or_default();
+    let header = format!(
+        "{title}{}{}",
+        border
+            .1
+            .repeat(
+                width.saturating_sub(title.width() + 1)
+            ),
+        border.2,
+    );
+    rows.push(Line::styled(
+        header,
+        if field.accepted {
+            colors.green
+        } else {
+            colors.accent
+        },
+    ));
+    let mut focus = rows.len();
+    let mut body = Vec::new();
+    if field.accepted {
+        styled(
+            &field.value,
+            inner,
+            colors.plain,
+            &mut body,
+        );
+    } else if field
+        .choices
+        .is_empty()
+    {
+        body.push(edit_line(field, inner, colors));
+    } else {
+        for choice in &field.choices {
+            if choice.focused {
+                focus = rows.len() + body.len();
+            }
+            let marker = if choice.disabled {
+                "  (-)"
+            } else if choice.focused && choice.checked {
+                "> (*)"
+            } else if choice.focused {
+                "> ( )"
+            } else if choice.checked {
+                "  (*)"
+            } else {
+                "  ( )"
+            };
+            let line =
+                format!("{marker} {}", choice.label);
+            let style = if choice.disabled {
+                colors.muted
+            } else if choice.focused {
+                colors.accent
+            } else {
+                colors.plain
+            };
+            styled(&line, inner, style, &mut body);
+        }
+    }
+    if let Some(hint) = &field.hint {
+        styled(hint, inner, colors.muted, &mut body);
+    }
+    if let Some(error) = &field.error {
+        styled(error, inner, colors.warning, &mut body);
+    }
+    for line in body {
+        let content_width = line
+            .width()
+            .min(inner);
+        let mut spans = Vec::new();
+        spans
+            .push(Span::styled(border.0, colors.muted));
+        spans.push(Span::raw("  "));
+        // Paragraph clips a long value, so never append a
+        // boundary beyond the allocated cell width.
+        for span in line.spans {
+            spans.push(span);
+        }
+        spans.push(Span::raw(" ".repeat(
+            inner.saturating_sub(content_width),
+        )));
+        spans
+            .push(Span::styled(border.0, colors.muted));
+        rows.push(Line::from(spans));
+    }
+    let corner = if connected && border.0 != "|" {
+        "├"
+    } else {
+        border.3
+    };
+    rows.push(Line::styled(
+        format!(
+            "{corner}{}{}",
+            border
+                .1
+                .repeat(width.saturating_sub(2)),
+            border.4
+        ),
+        colors.muted,
+    ));
+    if connected {
+        rows.push(Line::styled(border.0, colors.muted));
+    }
+    focus
+}
+
+/// Data needed to compose the active content column.
+pub(super) struct Page<'a> {
+    pub(super) welcome: Option<&'a Welcome>,
+    pub(super) content: &'a [Content],
+    pub(super) active: Option<&'a FieldView>,
+    pub(super) menu: bool,
+    pub(super) scroll: usize,
+}
+
+/// Render the current action inside its allocated area.
+pub(super) fn draw_content(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    page: Page<'_>,
+    palette: Palette,
+) {
+    let Page {
+        welcome,
+        content,
+        active,
+        menu,
+        scroll,
+    } = page;
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    if area.height <= 2 || area.width < 8 {
+        frame.render_widget(
+            Paragraph::new("Resize terminal"),
+            area,
+        );
+        return;
+    }
+    let width = usize::from(area.width);
+    let height = usize::from(area.height);
+    let mut rows = Vec::new();
+    if let Some(welcome) = welcome {
+        rows =
+            identity(welcome, width, height, palette);
+    }
+    let mut focus = rows.len();
+    if menu {
+        if let Some(field) = active {
+            styled(
+                &field.label,
+                width,
+                palette.accent,
+                &mut rows,
+            );
+            for choice in &field.choices {
+                if choice.focused {
+                    focus = rows.len();
+                }
+                let prefix = if choice.focused {
+                    "> "
+                } else {
+                    "  "
+                };
+                styled(
+                    &format!(
+                        "{prefix}{}",
+                        choice.label
+                    ),
+                    width,
+                    if choice.focused {
+                        palette.green
+                    } else {
+                        palette.plain
+                    },
+                    &mut rows,
+                );
+            }
+        }
+    } else {
+        for (i, entry) in content
+            .iter()
+            .enumerate()
+        {
+            match entry {
+                Content::Text(text) => styled(
+                    text,
+                    width,
+                    palette.plain,
+                    &mut rows,
+                ),
+                Content::Status(text, style) => {
+                    use crate::terminal::OutputStyle;
+                    let (mark, tone) = match style {
+                        OutputStyle::Info => {
+                            ("[i]", palette.accent)
+                        }
+                        OutputStyle::Success => {
+                            ("[OK]", palette.green)
+                        }
+                        OutputStyle::Warning => {
+                            ("[!]", palette.warning)
+                        }
+                        OutputStyle::Error => {
+                            ("[X]", palette.error)
+                        }
+                        OutputStyle::Plain => {
+                            ("", palette.plain)
+                        }
+                    };
+                    styled(
+                        &format!("{mark} {text}"),
+                        width,
+                        tone,
+                        &mut rows,
+                    );
+                }
+                Content::Field(field) => {
+                    let connected = ::std::matches!(
+                        content.get(i + 1),
+                        Some(Content::Field(_))
+                    ) || (i + 1
+                        == content.len()
+                        && active.is_some());
+                    field_lines(
+                        field, width, palette,
+                        connected, &mut rows,
+                    );
+                }
+            }
+        }
+        if let Some(field) = active {
+            focus = field_lines(
+                field, width, palette, false, &mut rows,
+            );
+        }
+    }
+    let footer = if active.is_some() {
+        "Esc Cancel"
+    } else {
+        "Esc Back   q Quit"
+    };
+    let visible = height.saturating_sub(1);
+    let max_scroll = rows
+        .len()
+        .saturating_sub(visible);
+    let start = if active.is_some() {
+        focus
+            .saturating_sub(visible.saturating_sub(2))
+            .min(max_scroll)
+    } else {
+        scroll.min(max_scroll)
+    };
+    let body = rows
+        .into_iter()
+        .skip(start)
+        .take(visible)
+        .collect::<Vec<_>>();
+    frame.render_widget(
+        Paragraph::new(body),
+        Rect::new(
+            area.x,
+            area.y,
+            area.width,
+            visible as u16,
+        ),
+    );
+    frame.render_widget(
+        Paragraph::new(Line::styled(
+            footer,
+            palette.muted,
+        )),
+        Rect::new(
+            area.x,
+            area.y + area.height - 1,
+            area.width,
+            1,
+        ),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::regions;
+    use ::ratatui::layout::Rect;
+    use ::std::{assert, assert_eq};
+
+    #[test]
+    fn every_region_fits_terminal() {
+        for width in 1..=160 {
+            for height in 1..=60 {
+                let area =
+                    Rect::new(0, 0, width, height);
+                let (logo, body) =
+                    regions(area, true, 1.0, 2.0);
+                assert!(body.right() <= area.right());
+                assert!(body.bottom() <= area.bottom());
+                if let ::std::option::Option::Some(
+                    logo,
+                ) = logo
+                {
+                    assert!(
+                        logo.right() <= area.right()
+                    );
+                    assert!(
+                        logo.bottom() <= area.bottom()
+                    );
+                    assert_eq!(
+                        logo.width
+                            .abs_diff(logo.height * 2)
+                            <= 1,
+                        true
+                    );
+                    assert!(
+                        logo.right() <= body.x
+                            || logo.bottom() <= body.y
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn document_and_answers_remain_in_content_region() {
+        use super::{Palette, draw_content};
+        use crate::Welcome;
+        use crate::terminal::screen::model::{
+            Content, FieldView,
+        };
+        use ::ratatui::Terminal;
+        use ::ratatui::backend::TestBackend;
+        use ::std::iter::Iterator;
+        use ::std::option::Option::{None, Some};
+        use ::std::string::{String, ToString};
+
+        let identity = Welcome {
+            image: None,
+            title: "Product",
+            subtitle: "Demo",
+            details: &[("Version", "1")],
+            actions: &[],
+        };
+        let content = [
+            Content::Field(
+                FieldView::new(
+                    "Name",
+                    None,
+                    "abc".to_string(),
+                )
+                .complete(),
+            ),
+            Content::Text(
+                "Development guide".to_string(),
+            ),
+        ];
+        let mut terminal =
+            Terminal::new(TestBackend::new(120, 40))
+                .unwrap();
+        for width in [120, 40, 120] {
+            terminal
+                .backend_mut()
+                .resize(width, 40);
+            let (_, body) = regions(
+                Rect::new(0, 0, width, 40),
+                true,
+                1.0,
+                2.0,
+            );
+            terminal
+                .draw(|frame| {
+                    draw_content(
+                        frame,
+                        body,
+                        super::Page {
+                            welcome: Some(&identity),
+                            content: &content,
+                            active: None,
+                            menu: false,
+                            scroll: 0,
+                        },
+                        Palette::new(false),
+                    );
+                })
+                .unwrap();
+            let buffer = terminal
+                .backend()
+                .buffer();
+            for needle in
+                ["Product", "abc", "Development guide"]
+            {
+                let found = (0..40).any(|row| {
+                    let line = (body.x..body.right())
+                        .map(|col| {
+                            buffer[(col, row)].symbol()
+                        })
+                        .collect::<String>();
+                    line.contains(needle)
+                });
+                assert!(
+                    found,
+                    "{needle} missing at width {width}"
+                );
+            }
+        }
+    }
+}

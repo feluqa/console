@@ -221,22 +221,38 @@ fn dispatch(
     if arguments.is_empty()
         && !interactive_requested
         && terminal::interactive()
+        && ::std::io::IsTerminal::is_terminal(
+            &::std::io::stdout(),
+        )
         && let Some(welcome) = &profile.welcome
     {
-        let words = welcome.choose(
-            &registry,
-            profile.id,
-            command_context,
-        )?;
-        return dispatch(
-            profile,
-            false,
-            &words,
-            host,
-            command_context,
-            notice,
-            true,
-        );
+        if std::env::var("TERM")
+            .is_ok_and(|term| term == "dumb")
+        {
+            return Err(Error::usage(
+                "Interactive terminal required.",
+            ));
+        }
+        let _screen = terminal::screen::open(welcome)?;
+        loop {
+            let words = welcome.choose(
+                &registry,
+                profile.id,
+                command_context,
+            )?;
+            dispatch(
+                profile,
+                false,
+                &words,
+                host,
+                command_context,
+                notice,
+                true,
+            )?;
+            if !terminal::screen::complete()? {
+                return Ok(());
+            }
+        }
     }
     if interactive_requested && !terminal::interactive()
     {
@@ -394,9 +410,11 @@ fn dispatch(
         );
     context.from_welcome = from_welcome;
     context.validate_requirements(parsed.descriptor)?;
-    (parsed
-        .descriptor
-        .handler)(&mut context)
+    terminal::screen::command(|| {
+        (parsed
+            .descriptor
+            .handler)(&mut context)
+    })
 }
 
 /// Prepare a usage diagnostic with nearby commands.

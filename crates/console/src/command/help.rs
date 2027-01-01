@@ -538,6 +538,24 @@ impl CommandRegistry {
         if let Some(notice) = notice {
             terminal::info(notice);
         }
+        if terminal::screen::active() {
+            let mut bytes = Vec::new();
+            self.write_help(
+                &mut bytes,
+                profile,
+                topic,
+                include_hidden,
+                context,
+            )?;
+            return terminal::output(
+                &String::from_utf8_lossy(&bytes),
+            )
+            .map_err(|error| {
+                io_error(io::Error::other(
+                    error.to_string(),
+                ))
+            });
+        }
         let mut output = io::stdout().lock();
         if topic.is_none()
             && let Some(header) = profile.header
