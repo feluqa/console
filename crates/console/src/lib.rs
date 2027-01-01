@@ -34,8 +34,11 @@ pub mod build;
 /// Interactive prompts and terminal output.
 pub mod terminal;
 
+/// Typed console diagnostics and exit codes.
+pub mod error;
 /// Nested progress and operation reporting.
 pub mod stepper;
+pub use error::Error;
 pub use stepper::{Step, Stepper};
 
 /// Status styles accepted by [`echo`].
@@ -44,6 +47,8 @@ pub use terminal::OutputStyle;
 pub use terminal::echo;
 /// Write a message by its built-in style name.
 pub use terminal::echo_kind;
+/// Write a machine-readable command result.
+pub use terminal::output;
 /// Write an empty output line.
 pub use terminal::{blank_line, blankline};
 /// Print a callout, confirmation, error, info, table,
@@ -203,7 +208,7 @@ use core::write;
 use core::writeln;
 
 /// Result returned by a command handler.
-pub type CommandResult = Result<(), String>;
+pub type CommandResult = Result<(), Error>;
 
 /// Arguments passed to a compiled console command.
 pub struct CommandContext<'a> {
@@ -295,7 +300,7 @@ impl<'a> CommandContext<'a> {
         label: &str,
         placeholder: Option<&str>,
         usage: &str,
-    ) -> Result<String, String> {
+    ) -> Result<String, Error> {
         if let Some(value) = self
             .arguments
             .get(index)
@@ -313,7 +318,7 @@ impl<'a> CommandContext<'a> {
                 true,
             )
         } else {
-            Err(String::from(usage))
+            Err(Error::usage(usage))
         }
     }
 
@@ -337,6 +342,14 @@ pub struct CommandDescriptor {
     pub usage: Option<&'static str>,
     /// Alternate command paths.
     pub aliases: &'static [&'static str],
+    /// Argument names and help descriptions.
+    pub arguments:
+        &'static [(&'static str, &'static str)],
+    /// Options and their help descriptions.
+    pub options:
+        &'static [(&'static str, &'static str)],
+    /// Example argument strings.
+    pub examples: &'static [&'static str],
     /// Compiled module path, which identifies the
     /// owning profile directory.
     pub module_path: &'static str,
@@ -397,6 +410,10 @@ pub enum RegistryError {
     /// A supplied profile is not configured by the
     /// product.
     UnknownProfile(String),
+    /// A terminal output operation failed.
+    Output(String),
+    /// The output pipe has been closed by its reader.
+    OutputClosed,
 }
 
 impl fmt::Display for RegistryError {
@@ -453,6 +470,12 @@ impl fmt::Display for RegistryError {
                     formatter,
                     "unknown console profile `{profile}`"
                 )
+            }
+            Self::Output(message) => {
+                write!(formatter, "{message}")
+            }
+            Self::OutputClosed => {
+                write!(formatter, "output closed")
             }
         }
     }
@@ -653,60 +676,136 @@ impl CommandRegistry {
         context: &str,
         notice: Option<&str>,
     ) -> Result<(), RegistryError> {
-        use std::io::{self, Write};
+        use std::io;
+        if let Some(notice) = notice {
+            terminal::info(notice);
+        }
         let mut output = io::stdout().lock();
+        match self.write_help(
+            &mut output,
+            profile,
+            product,
+            topic,
+            include_hidden,
+            context,
+        ) {
+            Err(RegistryError::OutputClosed) => Ok(()),
+            other => other,
+        }
+    }
+
+    /// Render generated help to the selected stream.
+    fn write_help(
+        &self,
+        output: &mut dyn std::io::Write,
+        profile: &str,
+        product: &str,
+        topic: Option<&str>,
+        include_hidden: bool,
+        context: &str,
+    ) -> Result<(), RegistryError> {
         if let Some(topic) = topic {
-            match self
-                .resolve_in_context(profile, topic, context)
+            if let Ok(command) =
+                self.resolve(profile, topic)
             {
-                Ok(command) => {
+                writeln!(
+                    output,
+                    "{}\n",
+                    command.description
+                )
+                .map_err(io_error)?;
+                let usage = command
+                    .usage
+                    .unwrap_or("");
+                if usage == product
+                    || usage.starts_with(
+                        &alloc::format!("{product} "),
+                    )
+                {
+                    writeln!(output, "Usage: {usage}")
+                        .map_err(io_error)?;
+                } else if usage.is_empty() {
                     writeln!(
                         output,
-                        "{}",
-                        terminal::paint(
-                            command
-                                .usage
-                                .unwrap_or(command.name),
-                            terminal::Color::Cyan
-                        )
+                        "Usage: {product} {}",
+                        command.name
                     )
                     .map_err(io_error)?;
+                } else {
                     writeln!(
                         output,
-                        "\n{}",
-                        terminal::paint(
-                            command.description,
-                            terminal::Color::Muted
-                        )
+                        "Usage: {product} {} {usage}",
+                        command.name
                     )
                     .map_err(io_error)?;
-                    if !command.aliases.is_empty() {
+                }
+                if !context_matches(
+                    command.context,
+                    context,
+                ) {
+                    writeln!(output, "\nAvailability: not available in this context").map_err(io_error)?;
+                    writeln!(
+                        output,
+                        "Required context: {}",
+                        command.context
+                    )
+                    .map_err(io_error)?;
+                }
+                if !command
+                    .aliases
+                    .is_empty()
+                {
+                    writeln!(
+                        output,
+                        "\nAliases: {}",
+                        command
+                            .aliases
+                            .join(", ")
+                    )
+                    .map_err(io_error)?;
+                }
+                for (title, entries) in [
+                    ("Arguments", command.arguments),
+                    ("Options", command.options),
+                ] {
+                    if entries.is_empty() {
+                        continue;
+                    }
+                    writeln!(output, "\n{title}:")
+                        .map_err(io_error)?;
+                    for (token, explanation) in entries
+                    {
+                        let suffix = if token
+                            .starts_with('<')
+                        {
+                            " (required)"
+                        } else if token.starts_with('[')
+                        {
+                            " (optional)"
+                        } else {
+                            ""
+                        };
+                        writeln!(output, "  {token}  {explanation}{suffix}").map_err(io_error)?;
+                    }
+                }
+                if !command
+                    .examples
+                    .is_empty()
+                {
+                    writeln!(output, "\nExamples:")
+                        .map_err(io_error)?;
+                    for args in command.examples {
                         writeln!(
                             output,
-                            "{} {}",
-                            terminal::paint(
-                                "Aliases:",
-                                terminal::Color::Muted
-                            ),
-                            command.aliases.join(", ")
+                            "  {product} {} {args}",
+                            command.name
                         )
                         .map_err(io_error)?;
                     }
-                    return Ok(());
                 }
-                Err(
-                    error
-                    @ RegistryError::UnavailableInContext {
-                        ..
-                    },
-                ) => {
-                    return Err(error);
-                }
-                Err(_) => {}
+                return Ok(());
             }
-            let children: Vec<
-                &'static CommandDescriptor,
-            > = self
+            let children = self
                 .commands_in_context(
                     profile,
                     include_hidden,
@@ -716,79 +815,50 @@ impl CommandRegistry {
                 .filter(|command| {
                     command
                         .name
-                        .starts_with(topic)
-                        && command
-                            .name
-                            .as_bytes()
-                            .get(topic.len())
-                            == Some(&b' ')
+                        .starts_with(&alloc::format!(
+                            "{topic} "
+                        ))
                 })
-                .collect();
-            if !children.is_empty() {
+                .collect::<Vec<_>>();
+            if children.is_empty() {
+                return Err(
+                    RegistryError::UnknownCommand(
+                        topic.to_string(),
+                    ),
+                );
+            }
+            writeln!(output, "Commands: {topic}")
+                .map_err(io_error)?;
+            for command in children {
                 writeln!(
                     output,
-                    "{} {}\n",
-                    terminal::paint(
-                        product,
-                        terminal::Color::Accent
-                    ),
-                    topic
+                    "{}",
+                    terminal::command_entry(
+                        command.name,
+                        command.description
+                    )
                 )
                 .map_err(io_error)?;
-                for command in children {
-                    writeln!(
-                        output,
-                        "{}",
-                        terminal::command_entry(
-                            command.name,
-                            command.description
-                        )
-                    )
-                    .map_err(io_error)?;
-                }
-                return Ok(());
             }
-            return Err(RegistryError::UnknownCommand(
-                topic.to_string(),
-            ));
+            return Ok(());
         }
-        if let Some(notice) = notice {
-            write!(
-                output,
-                "{}",
-                terminal::status_block(
-                    notice,
-                    terminal::OutputStyle::Info
-                )
-            )
-            .map_err(io_error)?;
-        } else {
-            writeln!(output).map_err(io_error)?;
-        }
-        writeln!(
-            output,
-            "{}\n",
-            terminal::paint(
-                &alloc::format!(
-                    "Usage: {product} [-i|--interactive] <command> [arguments]"
-                ),
-                terminal::Color::Muted
-            )
-        )
-        .map_err(io_error)?;
+        writeln!(output, "Usage: {product} <command> [args...]\n\nCommands:").map_err(io_error)?;
         for command in self.commands_in_context(
             profile,
             include_hidden,
             context,
         ) {
-            let aliases = if command
+            let description = if command
                 .aliases
                 .is_empty()
             {
-                String::new()
+                command
+                    .description
+                    .to_string()
             } else {
                 alloc::format!(
-                    "  aliases: {}",
+                    "{} (aliases: {})",
+                    command.description,
                     command
                         .aliases
                         .join(", ")
@@ -799,10 +869,7 @@ impl CommandRegistry {
                 "{}",
                 terminal::command_entry(
                     command.name,
-                    &alloc::format!(
-                        "{}{aliases}",
-                        command.description
-                    )
+                    &description
                 )
             )
             .map_err(io_error)?;
@@ -810,15 +877,63 @@ impl CommandRegistry {
         writeln!(
             output,
             "\n{}",
-            terminal::paint(
-                &alloc::format!(
-                    "Use `{product} --interactive` to open the command chooser. Run `{product} help <command>` for details."
-                ),
-                terminal::Color::Muted
+            terminal::command_entry(
+                "help",
+                "Show help for a command"
             )
         )
         .map_err(io_error)?;
+        writeln!(output, "\nRun {product} help <command> for details.").map_err(io_error)?;
         Ok(())
+    }
+
+    /// Suggest up to three nearby available commands.
+    fn suggestions(
+        &self,
+        profile: &str,
+        context: &str,
+        query: &str,
+    ) -> Vec<&'static str> {
+        let limit = if query
+            .chars()
+            .count()
+            <= 4
+        {
+            1
+        } else {
+            2
+        };
+        let mut candidates = self
+            .commands_in_context(
+                profile, false, context,
+            )
+            .into_iter()
+            .filter_map(|command| {
+                let distance =
+                    core::iter::once(command.name)
+                        .chain(
+                            command
+                                .aliases
+                                .iter()
+                                .copied(),
+                        )
+                        .map(|name| {
+                            edit_distance(query, name)
+                        })
+                        .min()?;
+                if distance <= limit {
+                    Some((distance, command.name))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        candidates.sort();
+        candidates
+            .into_iter()
+            .take(3)
+            .map(|(_, name)| name)
+            .collect()
     }
 
     /// Print the profile header followed by its
@@ -866,13 +981,16 @@ impl CommandRegistry {
         notice: Option<&str>,
     ) -> Result<(), RegistryError> {
         use std::io::{self, Write};
-        if !profile
-            .header
-            .is_empty()
+        if topic.is_none()
+            && !profile
+                .header
+                .is_empty()
         {
-            let mut output = io::stdout().lock();
-            writeln!(output, "{}", profile.header)
-                .map_err(io_error)?;
+            match writeln!(io::stdout().lock(), "{}\n", profile.header) {
+                Ok(()) => {},
+                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
+                Err(error) => return Err(io_error(error)),
+            }
         }
         self.print_help_in_context_with_notice(
             profile.id,
@@ -883,6 +1001,39 @@ impl CommandRegistry {
             notice,
         )
     }
+}
+
+/// Return the Levenshtein distance between two names.
+fn edit_distance(left: &str, right: &str) -> usize {
+    let right = right
+        .chars()
+        .collect::<Vec<_>>();
+    let mut row: Vec<usize> =
+        (0..=right.len()).collect();
+    for (i, a) in left
+        .chars()
+        .enumerate()
+    {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, b) in right
+            .iter()
+            .enumerate()
+        {
+            let previous = row[j + 1];
+            let replace =
+                diagonal + if a == *b { 0 } else { 1 };
+            row[j + 1] = core::cmp::min(
+                replace,
+                core::cmp::min(
+                    row[j] + 1,
+                    previous + 1,
+                ),
+            );
+            diagonal = previous;
+        }
+    }
+    row[right.len()]
 }
 
 /// Determine whether a command belongs to the profile.
@@ -1205,7 +1356,7 @@ impl MakeConsole {
             Ok(arguments) => arguments,
             Err(error) => {
                 terminal::error(&error);
-                return ExitCode::FAILURE;
+                return ExitCode::from(2);
             }
         };
         let (requested, _, _) =
@@ -1213,7 +1364,7 @@ impl MakeConsole {
                 Ok(selected) => selected,
                 Err(error) => {
                     terminal::error(&error);
-                    return ExitCode::FAILURE;
+                    return ExitCode::from(2);
                 }
             };
         let profiles =
@@ -1235,7 +1386,7 @@ impl MakeConsole {
                 terminal::error(&alloc::format!(
                     "{error}"
                 ));
-                return ExitCode::FAILURE;
+                return ExitCode::from(2);
             }
         };
         let host_factory = inventory::iter::<
@@ -1354,7 +1505,7 @@ impl MakeConsole {
             Ok(arguments) => arguments,
             Err(error) => {
                 terminal::error(&error);
-                return ExitCode::FAILURE;
+                return ExitCode::from(2);
             }
         };
         let mut host = match create_host() {
@@ -1378,41 +1529,18 @@ impl MakeConsole {
 
 /// Report a command failure and return its exit code.
 fn finish_console_error(
-    error: &str,
+    error: &Error,
 ) -> std::process::ExitCode {
-    use std::process::ExitCode;
-
-    match error {
-        "selection cancelled" => {
-            terminal::warning("selection cancelled");
-            ExitCode::SUCCESS
-        }
-        "interrupted" => {
-            terminal::warning("interrupted");
-            ExitCode::from(130)
-        }
-        "terminated" => {
-            terminal::warning("terminated");
-            ExitCode::from(143)
-        }
-        _ => {
-            terminal::error(error);
-            ExitCode::FAILURE
-        }
-    }
+    error.finish()
 }
 
-/// Run a registered command for the selected profile,
-/// or print generated help. The product supplies its
-/// own command host as opaque state; console owns
-/// profile selection, command lookup, aliases, help and
-/// handler dispatch.
+/// Run a registered command or its generated help.
 pub fn run(
     profiles: &'static [Profile],
     binary_name: &str,
     arguments: &[String],
     host: &mut dyn Any,
-) -> Result<(), String> {
+) -> CommandResult {
     run_in_context(
         profiles,
         binary_name,
@@ -1422,15 +1550,14 @@ pub fn run(
     )
 }
 
-/// Dispatch a command after filtering help, discovery
-/// and resolution by context.
+/// Dispatch using the product-defined context.
 pub fn run_in_context(
     profiles: &'static [Profile],
     binary_name: &str,
     arguments: &[String],
     host: &mut dyn Any,
     command_context: &str,
-) -> Result<(), String> {
+) -> CommandResult {
     run_in_context_with_notice(
         profiles,
         binary_name,
@@ -1441,7 +1568,7 @@ pub fn run_in_context(
     )
 }
 
-/// Resolve and dispatch commands in the active context.
+/// Resolve commands and handle help before dispatch.
 fn run_in_context_with_notice(
     profiles: &'static [Profile],
     binary_name: &str,
@@ -1449,53 +1576,105 @@ fn run_in_context_with_notice(
     host: &mut dyn Any,
     command_context: &str,
     notice: Option<&'static str>,
-) -> Result<(), String> {
+) -> CommandResult {
     let profiles = Profiles::new(profiles)
-        .map_err(|error| error.to_string())?;
+        .map_err(|e| Error::failure(e.to_string()))?;
     let (requested, interactive_requested, arguments) =
-        selected_profile(arguments)?;
+        selected_profile(arguments)
+            .map_err(Error::usage)?;
     let profile = profiles
         .select(requested.as_deref(), Some(binary_name))
-        .map_err(|error| error.to_string())?;
+        .map_err(|e| Error::usage(e.to_string()))?;
     let registry = CommandRegistry::discover()
-        .map_err(|error| error.to_string())?;
+        .map_err(|e| Error::failure(e.to_string()))?;
     if interactive_requested && !terminal::interactive()
     {
-        return Err(String::from(
-            "interactive mode requires a terminal; pass all command arguments for CI or automation",
-        ));
+        return Err(Error::usage(
+            "Interactive terminal required.",
+        )
+        .hint("Pass command arguments explicitly."));
     }
-    let is_help = arguments.is_empty()
-        || arguments
+    let help_at = arguments
+        .iter()
+        .take_while(|word| word.as_str() != "--")
+        .position(|word| {
+            matches!(word.as_str(), "--help" | "-h")
+        });
+    let explicit_help = arguments
+        .first()
+        .is_some_and(|word| word == "help")
+        || help_at.is_some();
+    if explicit_help
+        || (arguments.is_empty()
+            && !interactive_requested)
+    {
+        let topic = if arguments
             .first()
-            .is_some_and(|word| {
-                matches!(
-                    word.as_str(),
-                    "--help" | "-h" | "help"
-                )
-            })
-        || arguments
-            .iter()
-            .any(|word| {
-                matches!(word.as_str(), "--help" | "-h")
-            });
-    if interactive_requested && arguments.is_empty() {
-        if !profile
-            .header
-            .is_empty()
+            .is_some_and(|word| word == "help")
         {
-            terminal::echo(
-                profile.header,
-                terminal::OutputStyle::Plain,
-            );
-            if notice.is_none() {
-                terminal::blankline();
-            }
+            arguments[1..]
+                .iter()
+                .filter(|word| word.as_str() != "--all")
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else if let Some(index) = help_at {
+            arguments[..index]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            String::new()
+        };
+        let topic = if topic.is_empty() {
+            None
+        } else {
+            Some(topic.as_str())
+        };
+        if arguments.is_empty()
+            && !terminal::interactive()
+        {
+            registry
+                .write_help(
+                    &mut std::io::stderr().lock(),
+                    profile.id,
+                    profile.binary_name,
+                    None,
+                    false,
+                    command_context,
+                )
+                .map_err(|e| {
+                    Error::failure(e.to_string())
+                })?;
+            return Err(Error::usage(""));
         }
-        print_startup_notice(notice);
-    } else if !is_help {
-        print_startup_notice(notice);
+        registry
+            .print_profile_help_in_context_with_notice(
+                profile,
+                topic,
+                arguments
+                    .iter()
+                    .any(|word| word == "--all"),
+                command_context,
+                notice,
+            )
+            .map_err(|error| match error {
+                RegistryError::UnknownCommand(
+                    query,
+                ) => unknown_command(
+                    &registry,
+                    profile,
+                    command_context,
+                    &query,
+                ),
+                other => {
+                    Error::failure(other.to_string())
+                }
+            })?;
+        return Ok(());
     }
+    print_startup_notice(notice);
     let parsed = if interactive_requested
         && arguments.is_empty()
     {
@@ -1506,87 +1685,12 @@ fn run_in_context_with_notice(
         );
         let selected = choose_command(
             &commands,
-            "What would you like to do?",
+            "Select a command:",
         )?;
         ParsedCommand {
             descriptor: commands[selected],
             arguments,
         }
-    } else if arguments.is_empty()
-        || matches!(
-            arguments
-                .first()
-                .map(String::as_str),
-            Some("--help" | "-h")
-        )
-    {
-        registry
-            .print_profile_help_in_context_with_notice(
-                profile,
-                None,
-                arguments
-                    .iter()
-                    .any(|word| word == "--all"),
-                command_context,
-                notice,
-            )
-            .map_err(|error| error.to_string())?;
-        return Ok(());
-    } else if arguments
-        .first()
-        .is_some_and(|word| word == "help")
-    {
-        let topic = arguments
-            .get(1..)
-            .unwrap_or_default()
-            .iter()
-            .filter(|word| word.as_str() != "--all")
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(" ");
-        let topic = if topic.is_empty() {
-            None
-        } else {
-            Some(topic.as_str())
-        };
-        registry
-            .print_profile_help_in_context_with_notice(
-                profile,
-                topic,
-                arguments
-                    .iter()
-                    .any(|word| word == "--all"),
-                command_context,
-                notice,
-            )
-            .map_err(|error| error.to_string())?;
-        return Ok(());
-    } else if let Some(help_at) = arguments
-        .iter()
-        .position(|word| {
-            word == "--help" || word == "-h"
-        })
-    {
-        let topic = arguments[..help_at]
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(" ");
-        let topic = if topic.is_empty() {
-            None
-        } else {
-            Some(topic.as_str())
-        };
-        registry
-            .print_profile_help_in_context_with_notice(
-                profile,
-                topic,
-                false,
-                command_context,
-                notice,
-            )
-            .map_err(|error| error.to_string())?;
-        return Ok(());
     } else {
         match parse_in_context(
             &registry,
@@ -1596,61 +1700,19 @@ fn run_in_context_with_notice(
         ) {
             Ok(parsed) => parsed,
             Err(RegistryError::UnknownCommand(_)) => {
-                let prefix = arguments.join(" ");
-                let commands = registry
-                    .commands_in_context(
-                        profile.id,
-                        false,
-                        command_context,
-                    )
-                    .into_iter()
-                    .filter(|command| {
-                        command
-                            .name
-                            .starts_with(&prefix)
-                            && (command
-                                .name
-                                .len()
-                                > prefix.len()
-                                || command.name
-                                    == prefix)
-                    })
-                    .collect::<Vec<_>>();
-                if commands.is_empty() {
-                    return Err(
-                        RegistryError::UnknownCommand(
-                            prefix,
-                        )
-                        .to_string(),
-                    );
-                }
-                if interactive_requested {
-                    let selected = choose_command(
-                        &commands,
-                        "Choose a command:",
-                    )?;
-                    ParsedCommand {
-                        descriptor: commands[selected],
-                        arguments: &arguments
-                            [arguments.len()..],
-                    }
-                } else if commands.len() == 1 {
-                    return Err(alloc::format!(
-                        "unknown command `{prefix}`. Did you mean `{}`?",
-                        commands[0].name
-                    ));
-                } else {
-                    let choices = commands
-                        .iter()
-                        .map(|command| command.name)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    return Err(alloc::format!(
-                        "unknown command prefix `{prefix}`. Available commands: {choices}"
-                    ));
-                }
+                let query = arguments.join(" ");
+                return Err(unknown_command(
+                    &registry,
+                    profile,
+                    command_context,
+                    &query,
+                ));
             }
-            Err(error) => return Err(error.to_string()),
+            Err(error) => {
+                return Err(Error::usage(
+                    error.to_string(),
+                ));
+            }
         }
     };
     let mut context =
@@ -1664,7 +1726,33 @@ fn run_in_context_with_notice(
     (parsed
         .descriptor
         .handler)(&mut context)
-    .map_err(|error| error.to_string())
+}
+
+/// Prepare a usage diagnostic with nearby commands.
+fn unknown_command(
+    registry: &CommandRegistry,
+    profile: &Profile,
+    context: &str,
+    query: &str,
+) -> Error {
+    let candidates = registry
+        .suggestions(profile.id, context, query);
+    let advice = if candidates.is_empty() {
+        alloc::format!(
+            "Run {} help to list commands.",
+            profile.binary_name
+        )
+    } else {
+        alloc::format!(
+            "Did you mean {}? Run {} help to list commands.",
+            candidates.join(", "),
+            profile.binary_name
+        )
+    };
+    Error::usage(alloc::format!(
+        "Unknown command \"{query}\""
+    ))
+    .hint(advice)
 }
 
 /// Display the notice associated with the active
@@ -1679,10 +1767,10 @@ fn print_startup_notice(notice: Option<&str>) {
 fn choose_command(
     commands: &[&'static CommandDescriptor],
     prompt: &str,
-) -> Result<usize, String> {
+) -> Result<usize, Error> {
     if commands.is_empty() {
-        return Err(String::from(
-            "no commands are available in this context",
+        return Err(Error::usage(
+            "No commands are available in this context.",
         ));
     }
     let labels = commands
@@ -1827,5 +1915,9 @@ impl Profiles {
 
 /// Convert an I/O error to a console error.
 fn io_error(error: std::io::Error) -> RegistryError {
-    RegistryError::UnknownCommand(error.to_string())
+    if error.kind() == std::io::ErrorKind::BrokenPipe {
+        RegistryError::OutputClosed
+    } else {
+        RegistryError::Output(error.to_string())
+    }
 }

@@ -30,8 +30,8 @@ use std::vec::Vec;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{
-    Expr, ExprArray, ExprLit, ItemConst, ItemFn, Lit,
-    Meta, Token,
+    Expr, ExprArray, ExprLit, ExprTuple, ItemConst,
+    ItemFn, Lit, Meta, Token,
 };
 
 /// Register a compiled command with its declarative
@@ -101,6 +101,9 @@ fn expand_command(
     let mut description = None;
     let mut usage = None;
     let mut aliases = Vec::new();
+    let mut parameters = Vec::new();
+    let mut options = Vec::new();
+    let mut examples = Vec::new();
     let mut context = String::from("any");
     let mut hidden = false;
 
@@ -154,6 +157,24 @@ fn expand_command(
                     "hidden",
                 )?
             }
+            "arguments" => {
+                parameters = literal_pairs(
+                    &value.value,
+                    "arguments",
+                )?
+            }
+            "options" => {
+                options = literal_pairs(
+                    &value.value,
+                    "options",
+                )?
+            }
+            "examples" => {
+                examples = literal_strings(
+                    &value.value,
+                    "examples",
+                )?
+            }
             "aliases" => {
                 aliases = literal_strings(
                     &value.value,
@@ -193,6 +214,39 @@ fn expand_command(
             "command name and description cannot be empty",
         ));
     }
+    for (token, _) in parameters
+        .iter()
+        .chain(options.iter())
+    {
+        if !usage
+            .as_ref()
+            .is_some_and(|usage: &String| {
+                usage
+                    .split_whitespace()
+                    .any(|word| word == token)
+            })
+        {
+            return Err(syn::Error::new_spanned(
+                &identifier,
+                ::std::format!(
+                    "help token `{token}` is absent from usage"
+                ),
+            ));
+        }
+    }
+    let argument_names = parameters
+        .iter()
+        .map(|(token, _)| token);
+    let argument_help = parameters
+        .iter()
+        .map(|(_, help)| help);
+    let option_names = options
+        .iter()
+        .map(|(token, _)| token);
+    let option_help = options
+        .iter()
+        .map(|(_, help)| help);
+    let example_literals = examples.iter();
     let alias_literals = aliases.iter();
     let usage_expression = match usage {
         Some(usage) => {
@@ -210,6 +264,9 @@ fn expand_command(
                 description: #description,
                 usage: #usage_expression,
                 aliases: &[#(#alias_literals),*],
+                arguments: &[#((#argument_names, #argument_help)),*],
+                options: &[#((#option_names, #option_help)),*],
+                examples: &[#(#example_literals),*],
                 module_path: ::core::module_path!(),
                 context: #context,
                 hidden: #hidden,
@@ -304,4 +361,43 @@ fn console_path() -> TokenStream2 {
             Err(_) => quote!(::feluqa_console),
         },
     }
+}
+
+/// Validate pairs of help tokens and descriptions.
+fn literal_pairs(
+    expression: &Expr,
+    name: &str,
+) -> syn::Result<Vec<(String, String)>> {
+    let Expr::Array(ExprArray { elems, .. }) =
+        expression
+    else {
+        return Err(syn::Error::new_spanned(
+            expression,
+            "expected an array of help pairs",
+        ));
+    };
+    elems
+        .iter()
+        .map(|entry| {
+            let Expr::Tuple(ExprTuple {
+                elems, ..
+            }) = entry
+            else {
+                return Err(syn::Error::new_spanned(
+                    entry,
+                    "expected a token and description",
+                ));
+            };
+            if elems.len() != 2 {
+                return Err(syn::Error::new_spanned(
+                    entry,
+                    "expected exactly two strings",
+                ));
+            }
+            Ok((
+                literal_string(&elems[0], name)?,
+                literal_string(&elems[1], name)?,
+            ))
+        })
+        .collect()
 }

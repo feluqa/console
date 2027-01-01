@@ -1,6 +1,6 @@
 #![no_implicit_prelude]
 
-use crate::core::sync::atomic::{AtomicBool, Ordering};
+use crate::error::Error;
 use crate::std::clone::Clone;
 use crate::std::cmp::Ord;
 use crate::std::convert::From;
@@ -16,11 +16,9 @@ use crate::std::result::Result::{Err, Ok};
 use crate::std::string::{String, ToString};
 use crate::std::vec::Vec;
 use crate::std::{
-    eprint, matches, print, println, vec, write,
+    eprint, eprintln, matches, print, println, vec,
+    write, writeln,
 };
-
-static PREVIOUS_STATUS_BLOCK: AtomicBool =
-    AtomicBool::new(false);
 
 /// ANSI style used by Feluqa Console output.
 #[derive(Clone, Copy)]
@@ -73,7 +71,19 @@ impl From<&str> for OutputStyle {
 /// Whether stdin and stdout are interactive terminals.
 pub fn interactive() -> bool {
     io::stdin().is_terminal()
-        && io::stdout().is_terminal()
+        && io::stderr().is_terminal()
+        && !ci()
+}
+
+/// Whether an automation environment is active.
+fn ci() -> bool {
+    crate::std::env::var("CI")
+        .map(|value| {
+            !value.is_empty()
+                && value != "false"
+                && value != "0"
+        })
+        .unwrap_or(false)
 }
 
 /// Check whether cursor controls are available.
@@ -84,9 +94,15 @@ fn cursor_controls_enabled() -> bool {
             .unwrap_or(true)
 }
 
-/// Whether this process should emit ANSI colors.
+/// Whether stdout supports color.
 pub fn colors_enabled() -> bool {
-    interactive()
+    colors(io::stdout().is_terminal())
+}
+
+/// Determine color independently for each stream.
+fn colors(terminal: bool) -> bool {
+    terminal
+        && !ci()
         && crate::std::env::var_os("NO_COLOR").is_none()
         && crate::std::env::var("CLICOLOR")
             .map(|value| value != "0")
@@ -94,17 +110,33 @@ pub fn colors_enabled() -> bool {
         && crate::std::env::var("TERM")
             .map(|value| value != "dumb")
             .unwrap_or(true)
-        && crate::std::env::var("CI")
-            .map(|value| {
-                value == "false" || value == "0"
-            })
-            .unwrap_or(true)
+}
+
+/// Colorize only the diagnostic stream.
+pub(crate) fn paint_error(
+    value: &str,
+    color: Color,
+) -> String {
+    paint_stream(
+        value,
+        color,
+        colors(io::stderr().is_terminal()),
+    )
 }
 
 /// Apply a terminal color when output is interactive
 /// and colors are enabled.
 pub fn paint(value: &str, color: Color) -> String {
-    if !colors_enabled() {
+    paint_stream(value, color, colors_enabled())
+}
+
+/// Render a color only when the stream permits it.
+fn paint_stream(
+    value: &str,
+    color: Color,
+    enabled: bool,
+) -> String {
+    if !enabled {
         return String::from(value);
     }
     let code = match color {
@@ -120,8 +152,7 @@ pub fn paint(value: &str, color: Color) -> String {
     )
 }
 
-/// Format a status message with a blank line before and
-/// after it.
+/// Format a diagnostic with an ASCII status mark.
 pub fn status_block(
     message: &str,
     style: OutputStyle,
@@ -130,15 +161,29 @@ pub fn status_block(
         OutputStyle::Info => "[i]",
         OutputStyle::Success => "[OK]",
         OutputStyle::Warning => "[!]",
-        OutputStyle::Error => "[ERROR]",
+        OutputStyle::Error => "[X]",
         OutputStyle::Plain => {
             return crate::std::format!("{message}\n");
         }
     };
-    crate::std::format!(
-        "\n  {}  {message}\n\n",
-        badge(label, style)
-    )
+    let width = columns().saturating_sub(5);
+    let lines = wrap(message, width);
+    let mut text = crate::std::format!(
+        "{}{}  ",
+        badge(label, style),
+        " ".repeat(3usize.saturating_sub(label.len()))
+    );
+    for (index, line) in lines
+        .iter()
+        .enumerate()
+    {
+        if index > 0 {
+            text.push_str("\n     ");
+        }
+        text.push_str(line);
+    }
+    text.push('\n');
+    text
 }
 
 /// Return a colored ASCII status label.
@@ -146,9 +191,6 @@ pub fn badge(
     label: &str,
     style: OutputStyle,
 ) -> String {
-    if !colors_enabled() {
-        return String::from(label);
-    }
     let color = match style {
         OutputStyle::Info => Color::Cyan,
         OutputStyle::Success => Color::Green,
@@ -158,58 +200,40 @@ pub fn badge(
             return String::from(label);
         }
     };
-    paint(label, color)
+    paint_error(label, color)
 }
 
-/// Write a message with the selected status label.
-pub fn echo(message: &str, style: OutputStyle) {
-    let label = match style {
-        OutputStyle::Info => Some("INFO"),
-        OutputStyle::Success => Some("SUCCESS"),
-        OutputStyle::Warning => Some("WARNING"),
-        OutputStyle::Error => Some("ERROR"),
-        OutputStyle::Plain => None,
-    };
-    match label {
-        Some(_) => emit_status(message, style, false),
-        None => {
-            PREVIOUS_STATUS_BLOCK
-                .store(false, Ordering::Relaxed);
-            println!("{message}");
+/// Write a command result to stdout, safely on pipes.
+pub fn output(message: &str) -> Result<(), Error> {
+    let result =
+        writeln!(io::stdout().lock(), "{message}");
+    match result {
+        Ok(()) => Ok(()),
+        Err(error)
+            if error.kind()
+                == io::ErrorKind::BrokenPipe =>
+        {
+            Ok(())
+        }
+        Err(error) => {
+            Err(Error::failure(error.to_string()))
         }
     }
 }
 
-/// Render a status message with spacing and color.
-fn emit_status(
-    message: &str,
-    style: OutputStyle,
-    stderr: bool,
-) {
-    let block = status_block(message, style);
-    let rendered = if PREVIOUS_STATUS_BLOCK
-        .swap(true, Ordering::Relaxed)
-    {
-        block
-            .strip_prefix('\n')
-            .unwrap_or(&block)
+/// Write a status or plain command result.
+pub fn echo(message: &str, style: OutputStyle) {
+    if matches!(style, OutputStyle::Plain) {
+        let _ = output(message);
     } else {
-        block.as_str()
-    };
-    if stderr {
-        eprint!("{rendered}");
-        let _ = io::stderr().flush();
-    } else {
-        print!("{rendered}");
-        let _ = io::stdout().flush();
+        emit_status(message, style);
     }
 }
 
-/// Start a new status-message spacing sequence after
-/// output outside this module.
-pub fn reset_status_spacing() {
-    PREVIOUS_STATUS_BLOCK
-        .store(false, Ordering::Relaxed);
+/// Write diagnostics to stderr, never to stdout.
+fn emit_status(message: &str, style: OutputStyle) {
+    eprint!("{}", status_block(message, style));
+    let _ = io::stderr().flush();
 }
 
 /// Write a message using a built-in style name (`info`,
@@ -284,17 +308,20 @@ pub fn command_entry(
 /// Current terminal width, honoring the conventional
 /// `COLUMNS` setting.
 pub fn columns() -> usize {
-    let terminal_width = if io::stdout().is_terminal() {
+    let terminal_width = if io::stdout().is_terminal()
+        || io::stderr().is_terminal()
+    {
         crate::crossterm::terminal::size()
             .ok()
             .map(|(width, _)| usize::from(width))
-            .filter(|width| (20..=500).contains(width))
+            .filter(|width| (40..=100).contains(width))
     } else {
         None
     };
     terminal_width
         .or_else(configured_columns)
         .unwrap_or(80)
+        .clamp(40, 100)
 }
 
 /// Read the terminal width from its environment.
@@ -306,7 +333,7 @@ fn configured_columns() -> Option<usize> {
                 .parse::<usize>()
                 .ok()
         })
-        .filter(|width| (20..=500).contains(width))
+        .filter(|width| (40..=100).contains(width))
 }
 
 /// Wrap terminal text to the available width.
@@ -346,25 +373,25 @@ pub fn success(message: &str) {
 
 /// Write a cyan informational line.
 pub fn info(message: &str) {
-    emit_status(message, OutputStyle::Info, false);
+    emit_status(message, OutputStyle::Info);
 }
 
 /// Write a yellow warning line to stderr.
 pub fn warning(message: &str) {
-    emit_status(message, OutputStyle::Warning, true);
+    emit_status(message, OutputStyle::Warning);
 }
 
 /// Write a red error line to stderr.
 pub fn error(message: &str) {
-    emit_status(message, OutputStyle::Error, true);
+    emit_status(message, OutputStyle::Error);
 }
 
 /// Display a titled callout using portable terminal
 /// formatting.
 pub fn callout(label: &str, content: &str) {
     let width = columns();
-    println!(
-        "\n{}\n{}\n{content}\n",
+    eprintln!(
+        "{}\n{}\n{content}",
         paint(label, Color::Accent),
         paint(
             &"-".repeat(
@@ -391,34 +418,44 @@ pub fn text(
     placeholder: Option<&str>,
     default: Option<&str>,
     required: bool,
-) -> Result<String, String> {
-    reset_status_spacing();
+) -> Result<String, Error> {
+    if !interactive() {
+        return Err(Error::usage(
+            "Interactive terminal required.",
+        ));
+    }
     let hint = placeholder.unwrap_or("");
     let fallback = default.unwrap_or("");
-    print!(
+    eprint!(
         "{}{}{}: ",
-        paint(label, Color::Cyan),
+        paint_error(label, Color::Cyan),
         if hint.is_empty() { "" } else { " (" },
         if hint.is_empty() {
             String::new()
         } else {
             crate::std::format!(
                 "{}{}",
-                paint(hint, Color::Muted),
+                paint_error(hint, Color::Muted),
                 ")"
             )
         }
     );
     if !fallback.is_empty() {
-        print!("[{}] ", paint(fallback, Color::Muted));
+        eprint!(
+            "[{}] ",
+            paint_error(fallback, Color::Muted)
+        );
     }
-    io::stdout()
+    io::stderr()
         .flush()
         .map_err(|error| error.to_string())?;
     let mut value = String::new();
-    io::stdin()
+    let read = io::stdin()
         .read_line(&mut value)
         .map_err(|error| error.to_string())?;
+    if read == 0 {
+        return Err(Error::cancelled("Cancelled"));
+    }
     let value = value
         .trim()
         .to_string();
@@ -428,7 +465,7 @@ pub fn text(
         value
     };
     if required && resolved.is_empty() {
-        return Err(String::from(
+        return Err(Error::usage(
             "a value is required",
         ));
     }
@@ -439,12 +476,12 @@ pub fn text(
 pub fn confirm(
     label: &str,
     default: bool,
-) -> Result<bool, String> {
+) -> Result<bool, Error> {
     let marker = if default { "Y/n" } else { "y/N" };
     let answer = text(
         &crate::std::format!(
             "{label} [{}]",
-            paint(marker, Color::Muted)
+            paint_error(marker, Color::Muted)
         ),
         None,
         None,
@@ -456,8 +493,9 @@ pub fn confirm(
     {
         "y" | "yes" => Ok(true),
         "n" | "no" => Ok(false),
+        "q" => Err(Error::cancelled("Cancelled")),
         "" => Ok(default),
-        _ => Err(String::from("answer with yes or no")),
+        _ => Err(Error::usage("answer with yes or no")),
     }
 }
 
@@ -467,14 +505,19 @@ pub fn select(
     label: &str,
     options: &[&str],
     default: usize,
-) -> Result<usize, String> {
+) -> Result<usize, Error> {
+    if !interactive() {
+        return Err(Error::usage(
+            "Interactive terminal required.",
+        ));
+    }
     if options.is_empty() {
-        return Err(String::from(
+        return Err(Error::usage(
             "select requires at least one option",
         ));
     }
     if default >= options.len() {
-        return Err(String::from(
+        return Err(Error::usage(
             "default choice is outside the available range",
         ));
     }
@@ -483,14 +526,14 @@ pub fn select(
             label, options, default,
         );
     }
-    println!("{}", paint(label, Color::Accent));
+    eprintln!("{}", paint_error(label, Color::Accent));
     for (index, option) in options
         .iter()
         .enumerate()
     {
-        println!(
+        eprintln!(
             "  {}  {option}",
-            paint(
+            paint_error(
                 &crate::std::format!("{}.", index + 1),
                 Color::Cyan
             )
@@ -502,11 +545,18 @@ pub fn select(
         Some(&crate::std::format!("{}", default + 1)),
         true,
     )?;
+    if answer == "q" {
+        return Err(Error::cancelled("Cancelled"));
+    }
     let selected = answer
         .parse::<usize>()
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| {
+            Error::usage(
+                "Expected a valid choice number.",
+            )
+        })?;
     if selected == 0 || selected > options.len() {
-        return Err(String::from(
+        return Err(Error::usage(
             "choice is outside the available range",
         ));
     }
@@ -519,14 +569,19 @@ pub fn multiselect(
     label: &str,
     options: &[&str],
     defaults: &[usize],
-) -> Result<Vec<usize>, String> {
+) -> Result<Vec<usize>, Error> {
+    if !interactive() {
+        return Err(Error::usage(
+            "Interactive terminal required.",
+        ));
+    }
     if options.is_empty() {
-        return Err(String::from(
+        return Err(Error::usage(
             "multiselect requires at least one option",
         ));
     }
     if !cursor_controls_enabled() {
-        return Err(String::from(
+        return Err(Error::usage(
             "multiselect requires an interactive terminal with cursor controls",
         ));
     }
@@ -534,7 +589,7 @@ pub fn multiselect(
         .iter()
         .any(|index| *index >= options.len())
     {
-        return Err(String::from(
+        return Err(Error::usage(
             "a default selection is outside the available range",
         ));
     }
@@ -569,7 +624,7 @@ fn interactive_select(
     label: &str,
     options: &[&str],
     default: usize,
-) -> Result<usize, String> {
+) -> Result<usize, Error> {
     let mut selected = vec![false; options.len()];
     selected[default.min(options.len() - 1)] = true;
     let index = interactive_choices(
@@ -589,7 +644,7 @@ fn interactive_choices(
     mut cursor: usize,
     selected: &mut [bool],
     multiple: bool,
-) -> Result<usize, String> {
+) -> Result<usize, Error> {
     use crate::crossterm::ExecutableCommand;
     use crate::crossterm::cursor::{
         MoveToColumn, MoveUp,
@@ -601,7 +656,7 @@ fn interactive_choices(
     use crate::crossterm::terminal::{
         Clear, ClearType, enable_raw_mode,
     };
-    use crate::std::io::stdout;
+    use crate::std::io::stderr;
     use crate::std::sync::Arc;
     use crate::std::sync::atomic::{
         AtomicUsize, Ordering,
@@ -623,7 +678,7 @@ fn interactive_choices(
         &interrupted,
         143,
     )?;
-    let mut output = stdout();
+    let mut output = stderr();
     draw_choices(
         &mut output,
         label,
@@ -639,11 +694,13 @@ fn interactive_choices(
         if exit_status != 0 {
             finish_choices(&mut output)
                 .map_err(|error| error.to_string())?;
-            return Err(if exit_status == 130 {
-                String::from("interrupted")
-            } else {
-                String::from("terminated")
-            });
+            return Err(Error::cancelled(
+                if exit_status == 130 {
+                    "Interrupted"
+                } else {
+                    "Terminated"
+                },
+            ));
         }
         if !event::poll(Duration::from_millis(100)).map_err(
             |error| {
@@ -652,12 +709,12 @@ fn interactive_choices(
                 {
                     if interrupted.load(Ordering::SeqCst) == 143
                     {
-                        String::from("terminated")
+                        Error::cancelled("Terminated")
                     } else {
-                        String::from("interrupted")
+                        Error::cancelled("Interrupted")
                     }
                 } else {
-                    error.to_string()
+                    Error::failure(error.to_string())
                 }
             },
         )? {
@@ -668,12 +725,12 @@ fn interactive_choices(
                 == crate::std::io::ErrorKind::Interrupted
             {
                 if interrupted.load(Ordering::SeqCst) == 143 {
-                    String::from("terminated")
+                    Error::cancelled("Terminated")
                 } else {
-                    String::from("interrupted")
+                    Error::cancelled("Interrupted")
                 }
             } else {
-                error.to_string()
+                Error::failure(error.to_string())
             }
         })? {
             Event::Key(key)
@@ -710,9 +767,7 @@ fn interactive_choices(
                         finish_choices(&mut output).map_err(
                             |error| error.to_string(),
                         )?;
-                        return Err(String::from(
-                            "selection cancelled",
-                        ));
+                        return Err(Error::cancelled("Cancelled"));
                     }
                     KeyCode::Char('c')
                         if key
@@ -722,7 +777,7 @@ fn interactive_choices(
                         finish_choices(&mut output).map_err(
                             |error| error.to_string(),
                         )?;
-                        return Err(String::from("interrupted"));
+                        return Err(Error::cancelled("Cancelled"));
                     }
                     KeyCode::Char('d')
                         if key
@@ -732,9 +787,7 @@ fn interactive_choices(
                         finish_choices(&mut output).map_err(
                             |error| error.to_string(),
                         )?;
-                        return Err(String::from(
-                            "selection cancelled",
-                        ));
+                        return Err(Error::cancelled("Cancelled"));
                     }
                     KeyCode::Char(value)
                         if !multiple
@@ -817,7 +870,7 @@ fn draw_choices<W: Write>(
     write!(
         output,
         "{}\r\n",
-        paint(label, Color::Accent)
+        paint_error(label, Color::Accent)
     )?;
     for (index, option) in options
         .iter()
@@ -830,7 +883,7 @@ fn draw_choices<W: Write>(
                 .max(10),
         );
         let marker = if index == cursor {
-            paint(">", Color::Green)
+            paint_error(">", Color::Green)
         } else {
             String::from(" ")
         };
@@ -856,7 +909,7 @@ fn draw_choices<W: Write>(
     write!(
         output,
         "{}\r\n",
-        paint(
+        paint_error(
             if multiple {
                 "up/down move | space toggle | enter done | q cancel"
             } else {
