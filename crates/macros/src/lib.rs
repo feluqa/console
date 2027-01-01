@@ -104,6 +104,7 @@ fn expand_command(
     let mut parameters = Vec::new();
     let mut options = Vec::new();
     let mut examples = Vec::new();
+    let mut require_bin = Vec::new();
     let mut context = String::from("any");
     let mut hidden = false;
 
@@ -175,6 +176,12 @@ fn expand_command(
                     "examples",
                 )?
             }
+            "require_bin" => {
+                require_bin = literal_strings(
+                    &value.value,
+                    "require_bin",
+                )?;
+            }
             "aliases" => {
                 aliases = literal_strings(
                     &value.value,
@@ -234,6 +241,26 @@ fn expand_command(
             ));
         }
     }
+    for tool in &require_bin {
+        if tool.is_empty()
+            || !tool
+                .bytes()
+                .all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || byte == b'-'
+                        || byte == b'.'
+                        || byte == b'_'
+                })
+            || tool == "."
+            || tool == ".."
+        {
+            return Err(syn::Error::new_spanned(
+                &identifier,
+                "invalid required executable name",
+            ));
+        }
+    }
+    let required_tools = require_bin.iter();
     let argument_names = parameters
         .iter()
         .map(|(token, _)| token);
@@ -267,6 +294,7 @@ fn expand_command(
                 arguments: &[#((#argument_names, #argument_help)),*],
                 options: &[#((#option_names, #option_help)),*],
                 examples: &[#(#example_literals),*],
+                require_bin: &[#(#required_tools),*],
                 module_path: ::core::module_path!(),
                 context: #context,
                 hidden: #hidden,

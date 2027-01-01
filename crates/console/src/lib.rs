@@ -16,6 +16,7 @@ extern crate crossterm;
 extern crate feluqa_console_macros;
 pub extern crate inventory;
 extern crate self as feluqa_console;
+extern crate shlex;
 extern crate signal_hook;
 extern crate std;
 #[cfg(feature = "build")]
@@ -32,6 +33,7 @@ pub mod profile {
 pub mod build;
 
 // Terminal implementation, hidden behind the facade.
+mod executable;
 mod terminal;
 
 /// Typed console diagnostics and exit codes.
@@ -221,6 +223,8 @@ pub struct CommandContext<'a> {
     context_notice: Option<&'static str>,
     arguments: &'a [String],
     host: &'a mut dyn Any,
+    executables:
+        Vec<(&'static str, std::path::PathBuf)>,
 }
 
 impl<'a> CommandContext<'a> {
@@ -268,6 +272,7 @@ impl<'a> CommandContext<'a> {
             context_notice,
             arguments,
             host,
+            executables: Vec::new(),
         }
     }
 
@@ -326,6 +331,69 @@ impl<'a> CommandContext<'a> {
         }
     }
 
+    /// Locate a binary required by this command.
+    fn locate_binary(
+        &self,
+        name: &str,
+    ) -> Result<&std::path::Path, Error> {
+        // Return the path validated before dispatch.
+        // An undeclared name is a command usage error.
+        self.executables
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, path)| path.as_path())
+            .ok_or_else(|| Error::usage(alloc::format!(
+                "Binary '{name}' is not declared in require_bin"
+            )))
+    }
+
+    /// Run a declared binary with a quoted command string.
+    /// No shell, expansion or pipeline is involved.
+    /// Use `run_binary` for dynamic arguments.
+    pub fn run_command(
+        &self,
+        command: &str,
+    ) -> CommandResult {
+        let words =
+            shlex::split(command).ok_or_else(|| {
+                Error::usage("Invalid command quoting")
+            })?;
+        let Some((binary, arguments)) =
+            words.split_first()
+        else {
+            return Err(Error::usage("Empty command"));
+        };
+        self.run_binary(binary, arguments)
+    }
+
+    /// Execute a declared binary with separate arguments.
+    /// Preserve child streams and report a failed exit.
+    pub fn run_binary<
+        S: core::convert::AsRef<std::ffi::OsStr>,
+    >(
+        &self,
+        binary: &str,
+        arguments: &[S],
+    ) -> CommandResult {
+        let status = std::process::Command::new(
+            self.locate_binary(binary)?,
+        )
+        .args(arguments)
+        .status()
+        .map_err(|error| {
+            Error::failure(alloc::format!(
+                "Could not run {binary}: {error}"
+            ))
+        })?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(Error::failure(alloc::format!(
+                "{binary} exited with {status}"
+            )))
+        }
+    }
+
     /// Access product-specific state installed by the
     /// host application.
     pub fn host<T: Any>(&mut self) -> Option<&mut T> {
@@ -354,6 +422,8 @@ pub struct CommandDescriptor {
         &'static [(&'static str, &'static str)],
     /// Example argument strings.
     pub examples: &'static [&'static str],
+    /// External executables required at dispatch time.
+    pub require_bin: &'static [&'static str],
     /// Compiled module path, which identifies the
     /// owning profile directory.
     pub module_path: &'static str,
@@ -797,6 +867,20 @@ impl CommandRegistry {
                             ""
                         };
                         writeln!(output, "{}", terminal::help_entry(token, &alloc::format!("{explanation}{suffix}"), 14)).map_err(io_error)?;
+                    }
+                }
+                if !command
+                    .require_bin
+                    .is_empty()
+                {
+                    writeln!(
+                        output,
+                        "\nRequired executables:"
+                    )
+                    .map_err(io_error)?;
+                    for name in command.require_bin {
+                        writeln!(output, "  {name}")
+                            .map_err(io_error)?;
                     }
                 }
                 if !command
@@ -1830,6 +1914,14 @@ fn run_in_context_with_notice(
             &forwarded,
             host,
         );
+    context.executables = executable::check(
+        parsed
+            .descriptor
+            .name,
+        parsed
+            .descriptor
+            .require_bin,
+    )?;
     (parsed
         .descriptor
         .handler)(&mut context)

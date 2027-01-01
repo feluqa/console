@@ -140,3 +140,46 @@ fn prevents_interactive_input_in_ci() {
     assert_eq!(code, 0);
     assert_eq!(output, "Hello, --help!\n");
 }
+
+/// Requirements apply only when a command runs.
+#[test]
+fn command_requirements_are_scoped() {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_demo"))
+            .args(args)
+            .env("PATH", "")
+            .env("NO_COLOR", "1")
+            .output()
+            .expect("run demo")
+    };
+    assert!(
+        run(&["hello"])
+            .status
+            .success()
+    );
+    let help = run(&["help", "tools"]);
+    assert!(
+        help.status
+            .success()
+    );
+    assert!(
+        String::from_utf8_lossy(&help.stdout)
+            .contains("git")
+    );
+    let missing = run(&["tool"]);
+    assert_eq!(
+        missing
+            .status
+            .code(),
+        ::std::option::Option::Some(1)
+    );
+    assert!(
+        missing
+            .stdout
+            .is_empty()
+    );
+    assert!(
+        String::from_utf8_lossy(&missing.stderr)
+            .contains("requires: git")
+    );
+}
