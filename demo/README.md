@@ -11,6 +11,8 @@ cargo run -- hi
 cargo run -- add 12 30
 cargo run -- help add
 NO_COLOR=1 cargo run -- steps
+NO_COLOR=1 cargo run -- steps --fail
+NO_COLOR=1 cargo run -- steps --cancel
 cargo run -- --interactive
 ```
 

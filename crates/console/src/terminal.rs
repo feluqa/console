@@ -324,10 +324,13 @@ pub(crate) fn help_entry(
             "  {}{}  {}",
             paint(name, Color::Cyan),
             " ".repeat(label_width - name_width),
-            words
-                .first()
-                .map(String::as_str)
-                .unwrap_or("")
+            paint(
+                words
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or(""),
+                Color::Muted
+            )
         );
         for line in words
             .iter()
@@ -335,7 +338,8 @@ pub(crate) fn help_entry(
         {
             out.push_str(&crate::std::format!(
                 "\n{}{}",
-                " ".repeat(indent)
+                " ".repeat(indent),
+                paint(line, Color::Muted)
             ));
         }
         return out;

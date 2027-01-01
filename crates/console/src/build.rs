@@ -352,7 +352,7 @@ fn module_name(profile: &str, path: &Path) -> String {
             .components()
             .next()
         {
-            name.push_str("__group_");
+            name.push_str("_group_");
             for character in first
                 .as_os_str()
                 .to_string_lossy()

@@ -31,8 +31,8 @@ pub mod profile {
 #[cfg(feature = "build")]
 pub mod build;
 
-/// Interactive prompts and terminal output.
-pub mod terminal;
+// Terminal implementation, hidden behind the facade.
+mod terminal;
 
 /// Typed console diagnostics and exit codes.
 pub mod error;
@@ -49,6 +49,10 @@ pub use terminal::echo;
 pub use terminal::echo_kind;
 /// Write a machine-readable command result.
 pub use terminal::output;
+/// Presentation and terminal capabilities.
+pub use terminal::{
+    Color, colors_enabled, columns, interactive, paint,
+};
 /// Write an empty output line.
 pub use terminal::{blank_line, blankline};
 /// Print a callout, confirmation, error, info, table,
@@ -369,7 +373,7 @@ inventory::collect!(CommandDescriptor);
 
 /// A selected CLI profile and the command set it
 /// enables.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Profile {
     /// Stable profile identifier.
     pub id: &'static str,
@@ -381,8 +385,8 @@ pub struct Profile {
     /// Command folder relative to the source root
     /// passed to the build helper.
     pub commands_directory: &'static str,
-    /// Multiline header printed before generated help.
-    pub header: &'static str,
+    /// Optional application-owned header renderer.
+    pub header: Option<fn() -> String>,
     /// Optional executable alias that selects this
     /// profile.
     pub launch_aliases: &'static [&'static str],
@@ -1031,15 +1035,16 @@ impl CommandRegistry {
         notice: Option<&str>,
     ) -> Result<(), RegistryError> {
         use std::io::{self, Write};
-        if topic.is_none()
-            && !profile
-                .header
-                .is_empty()
-        {
-            match writeln!(io::stdout().lock(), "{}\n", profile.header) {
-                Ok(()) => {},
-                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
-                Err(error) => return Err(io_error(error)),
+        if topic.is_none() {
+            if let Some(header) = profile.header {
+                let header = header();
+                if !header.is_empty() {
+                    match writeln!(io::stdout().lock(), "{header}\n") {
+                        Ok(()) => {},
+                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
+                        Err(error) => return Err(io_error(error)),
+                    }
+                }
             }
         }
         self.print_help_in_context_with_notice(
@@ -1095,7 +1100,7 @@ fn command_group(
         .split("::")
         .find_map(|module| {
             module
-                .rsplit_once("__group_")
+                .rsplit_once("_group_")
                 .map(|(_, name)| name)
         });
     let Some(group) = group else {

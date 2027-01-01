@@ -53,3 +53,16 @@ private platform definitions.
 ```sh
 cargo test --workspace --all-features
 ```
+
+## Terminal conventions
+
+Command data and explicitly requested help are written to stdout. Status
+messages, prompts and diagnostics are written to stderr. The command returns
+a typed `Error` on failure (exit 1), usage error (exit 2) or cancellation
+(exit 130). Successful commands exit 0.
+
+The stepper supports nested operations, aligned start / end markers and
+root summaries. CI and `NO_COLOR` disable colors. Help is derived from the
+command registry, including optional arguments, options and examples.
+A profile may supply a `header: Some(|| ...)` renderer in its own entrypoint
+using `console::paint` for application-specific colors.

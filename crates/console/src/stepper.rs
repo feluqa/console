@@ -90,7 +90,7 @@ impl Stepper {
             failure: None,
         };
         let outcome = operation(&mut context);
-        // A swallowed nested failure still fails its parent.
+        // A swallowed child error still fails the parent.
         let outcome = match context.failure {
             Some(error) => Err(error),
             None => outcome,
@@ -155,7 +155,7 @@ impl Stepper {
         }
     }
 
-    /// Validate the sequence and summarize root success.
+    /// Validate the sequence and summarize success.
     pub fn finish(&self) -> Result<(), Error> {
         if let Some(error) = &self.failure {
             return Err(error.clone());

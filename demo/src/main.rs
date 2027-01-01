@@ -12,7 +12,11 @@ pub extern crate console;
 extern crate core;
 extern crate std;
 
-use feluqa::console::{MakeConsole, Profile};
+use feluqa::console::{
+    Color, MakeConsole, Profile, paint,
+};
+use std::format;
+use std::option::Option::Some;
 use std::process::ExitCode;
 
 #[feluqa::console::profile::registry]
@@ -21,7 +25,16 @@ const PROFILES: &[Profile] = &[Profile {
     name: "Feluqa Console Demo",
     binary_name: "demo",
     commands_directory: "commands",
-    header: "Feluqa Console Demo\nA declarative command-line application.",
+    header: Some(|| {
+        format!(
+            "{}\n{}",
+            paint("Feluqa Console Demo", Color::Accent),
+            paint(
+                "A declarative command-line application.",
+                Color::Muted
+            )
+        )
+    }),
     launch_aliases: &[],
 }];
 
