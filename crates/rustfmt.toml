@@ -1,5 +1,5 @@
 edition = "2021"
-max_width = 65
+max_width = 56
 tab_spaces = 4
 hard_tabs = false
 newline_style = "Unix"
@@ -8,3 +8,4 @@ reorder_imports = true
 reorder_modules = true
 use_field_init_shorthand = true
 use_try_shorthand = true
+chain_width = 0

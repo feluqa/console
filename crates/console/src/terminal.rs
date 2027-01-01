@@ -5,7 +5,9 @@ use crate::std::clone::Clone;
 use crate::std::cmp::Ord;
 use crate::std::convert::From;
 use crate::std::io::{self, IsTerminal, Write};
-use crate::std::iter::{Extend, IntoIterator, Iterator};
+use crate::std::iter::{
+    Extend, IntoIterator, Iterator,
+};
 use crate::std::ops::Drop;
 use crate::std::option::Option;
 use crate::std::option::Option::{None, Some};
@@ -13,7 +15,9 @@ use crate::std::result::Result;
 use crate::std::result::Result::{Err, Ok};
 use crate::std::string::{String, ToString};
 use crate::std::vec::Vec;
-use crate::std::{eprint, matches, print, println, vec, write};
+use crate::std::{
+    eprint, matches, print, println, vec, write,
+};
 
 static PREVIOUS_STATUS_BLOCK: AtomicBool =
     AtomicBool::new(false);
@@ -51,8 +55,12 @@ pub enum OutputStyle {
 }
 
 impl From<&str> for OutputStyle {
+    /// Map a status name to its presentation style.
     fn from(value: &str) -> Self {
-        match value.to_ascii_lowercase().as_str() {
+        match value
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "success" | "ok" => Self::Success,
             "warning" | "warn" => Self::Warning,
             "error" | "danger" => Self::Error,
@@ -64,9 +72,11 @@ impl From<&str> for OutputStyle {
 
 /// Whether stdin and stdout are interactive terminals.
 pub fn interactive() -> bool {
-    io::stdin().is_terminal() && io::stdout().is_terminal()
+    io::stdin().is_terminal()
+        && io::stdout().is_terminal()
 }
 
+/// Check whether cursor controls are available.
 fn cursor_controls_enabled() -> bool {
     interactive()
         && crate::std::env::var("TERM")
@@ -86,7 +96,8 @@ pub fn colors_enabled() -> bool {
             .unwrap_or(true)
 }
 
-/// Apply a terminal color when output is interactive and colors are enabled.
+/// Apply a terminal color when output is interactive
+/// and colors are enabled.
 pub fn paint(value: &str, color: Color) -> String {
     if !colors_enabled() {
         return String::from(value);
@@ -99,10 +110,13 @@ pub fn paint(value: &str, color: Color) -> String {
         Color::Red => "1;31",
         Color::Muted => "2;37",
     };
-    crate::std::format!("\u{1b}[{code}m{value}\u{1b}[0m")
+    crate::std::format!(
+        "\u{1b}[{code}m{value}\u{1b}[0m"
+    )
 }
 
-/// Format a status message with a blank line before and after it.
+/// Format a status message with a blank line before and
+/// after it.
 pub fn status_block(
     message: &str,
     style: OutputStyle,
@@ -122,8 +136,12 @@ pub fn status_block(
     )
 }
 
-/// Return a colored label with a contrasting background.
-pub fn badge(label: &str, style: OutputStyle) -> String {
+/// Return a colored label with a contrasting
+/// background.
+pub fn badge(
+    label: &str,
+    style: OutputStyle,
+) -> String {
     if !colors_enabled() {
         return String::from(label);
     }
@@ -132,12 +150,17 @@ pub fn badge(label: &str, style: OutputStyle) -> String {
         OutputStyle::Success => "30;102",
         OutputStyle::Warning => "30;103",
         OutputStyle::Error => "97;41",
-        OutputStyle::Plain => return String::from(label),
+        OutputStyle::Plain => {
+            return String::from(label);
+        }
     };
-    crate::std::format!("\u{1b}[1;{colors}m {label} \u{1b}[0m")
+    crate::std::format!(
+        "\u{1b}[1;{colors}m {label} \u{1b}[0m"
+    )
 }
 
-/// Write a message with the selected Laravel-style status badge.
+/// Write a message with the selected Laravel-style
+/// status badge.
 pub fn echo(message: &str, style: OutputStyle) {
     let label = match style {
         OutputStyle::Info => Some("INFO"),
@@ -156,14 +179,22 @@ pub fn echo(message: &str, style: OutputStyle) {
     }
 }
 
-fn emit_status(message: &str, style: OutputStyle, stderr: bool) {
+/// Render a status message with spacing and color.
+fn emit_status(
+    message: &str,
+    style: OutputStyle,
+    stderr: bool,
+) {
     let block = status_block(message, style);
-    let rendered =
-        if PREVIOUS_STATUS_BLOCK.swap(true, Ordering::Relaxed) {
-            block.strip_prefix('\n').unwrap_or(&block)
-        } else {
-            block.as_str()
-        };
+    let rendered = if PREVIOUS_STATUS_BLOCK
+        .swap(true, Ordering::Relaxed)
+    {
+        block
+            .strip_prefix('\n')
+            .unwrap_or(&block)
+    } else {
+        block.as_str()
+    };
     if stderr {
         eprint!("{rendered}");
         let _ = io::stderr().flush();
@@ -173,12 +204,15 @@ fn emit_status(message: &str, style: OutputStyle, stderr: bool) {
     }
 }
 
-/// Start a new status-message spacing sequence after output outside this module.
+/// Start a new status-message spacing sequence after
+/// output outside this module.
 pub fn reset_status_spacing() {
-    PREVIOUS_STATUS_BLOCK.store(false, Ordering::Relaxed);
+    PREVIOUS_STATUS_BLOCK
+        .store(false, Ordering::Relaxed);
 }
 
-/// Write a message using a built-in style name (`info`, `success`, `warning`, `error`, `plain`).
+/// Write a message using a built-in style name (`info`,
+/// `success`, `warning`, `error`, `plain`).
 pub fn echo_kind(message: &str, style: &str) {
     echo(message, OutputStyle::from(style));
 }
@@ -193,15 +227,25 @@ pub fn blank_line() {
     blankline();
 }
 
-/// Format a command and description with terminal-width-aware dotted leaders.
-pub fn command_entry(name: &str, description: &str) -> String {
-    // Keep the same breathing room on the right that the two-space indent
-    // creates on the left.
+/// Format a command and description with
+/// terminal-width-aware dotted leaders.
+pub fn command_entry(
+    name: &str,
+    description: &str,
+) -> String {
+    // Keep the same breathing room on the right that
+    // the two-space indent creates on the left.
     let width = columns().saturating_sub(2);
-    let name_width = name.chars().count() + 2;
-    let description_width = description.chars().count();
-    let dots =
-        width.saturating_sub(name_width + description_width + 2);
+    let name_width = name
+        .chars()
+        .count()
+        + 2;
+    let description_width = description
+        .chars()
+        .count();
+    let dots = width.saturating_sub(
+        name_width + description_width + 2,
+    );
     if dots >= 3 {
         return crate::std::format!(
             "  {} {} {}",
@@ -211,23 +255,33 @@ pub fn command_entry(name: &str, description: &str) -> String {
         );
     }
 
-    let wrapped =
-        wrap(description, width.saturating_sub(6).max(10));
-    let mut lines = Vec::with_capacity(wrapped.len() + 1);
+    let wrapped = wrap(
+        description,
+        width
+            .saturating_sub(6)
+            .max(10),
+    );
+    let mut lines =
+        Vec::with_capacity(wrapped.len() + 1);
     lines.push(crate::std::format!(
         "  {}",
         paint(name, Color::Cyan)
     ));
-    lines.extend(wrapped.into_iter().map(|line| {
-        crate::std::format!(
-            "      {}",
-            paint(&line, Color::Muted)
-        )
-    }));
+    lines.extend(
+        wrapped
+            .into_iter()
+            .map(|line| {
+                crate::std::format!(
+                    "      {}",
+                    paint(&line, Color::Muted)
+                )
+            }),
+    );
     lines.join("\n")
 }
 
-/// Current terminal width, honoring the conventional `COLUMNS` setting.
+/// Current terminal width, honoring the conventional
+/// `COLUMNS` setting.
 pub fn columns() -> usize {
     let terminal_width = if io::stdout().is_terminal() {
         crate::crossterm::terminal::size()
@@ -237,24 +291,38 @@ pub fn columns() -> usize {
     } else {
         None
     };
-    terminal_width.or_else(configured_columns).unwrap_or(80)
+    terminal_width
+        .or_else(configured_columns)
+        .unwrap_or(80)
 }
 
+/// Read the terminal width from its environment.
 fn configured_columns() -> Option<usize> {
     crate::std::env::var("COLUMNS")
         .ok()
-        .and_then(|value| value.parse::<usize>().ok())
+        .and_then(|value| {
+            value
+                .parse::<usize>()
+                .ok()
+        })
         .filter(|width| (20..=500).contains(width))
 }
 
+/// Wrap terminal text to the available width.
 fn wrap(value: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in value.split_whitespace() {
-        let added = word.chars().count()
+        let added = word
+            .chars()
+            .count()
             + if line.is_empty() { 0 } else { 1 };
         if !line.is_empty()
-            && line.chars().count() + added > width
+            && line
+                .chars()
+                .count()
+                + added
+                > width
         {
             lines.push(line);
             line = String::new();
@@ -290,7 +358,8 @@ pub fn error(message: &str) {
     emit_status(message, OutputStyle::Error, true);
 }
 
-/// Display a titled callout using portable terminal formatting.
+/// Display a titled callout using portable terminal
+/// formatting.
 pub fn callout(label: &str, content: &str) {
     let width = columns();
     println!(
@@ -302,7 +371,11 @@ pub fn callout(label: &str, content: &str) {
                     label
                         .chars()
                         .count()
-                        .max(content.chars().count())
+                        .max(
+                            content
+                                .chars()
+                                .count()
+                        )
                 )
             ),
             Color::Muted
@@ -310,7 +383,8 @@ pub fn callout(label: &str, content: &str) {
     );
 }
 
-/// Ask for a required or optional text value with a default.
+/// Ask for a required or optional text value with a
+/// default.
 pub fn text(
     label: &str,
     placeholder: Option<&str>,
@@ -337,19 +411,25 @@ pub fn text(
     if !fallback.is_empty() {
         print!("[{}] ", paint(fallback, Color::Muted));
     }
-    io::stdout().flush().map_err(|error| error.to_string())?;
+    io::stdout()
+        .flush()
+        .map_err(|error| error.to_string())?;
     let mut value = String::new();
     io::stdin()
         .read_line(&mut value)
         .map_err(|error| error.to_string())?;
-    let value = value.trim().to_string();
+    let value = value
+        .trim()
+        .to_string();
     let resolved = if value.is_empty() {
         fallback.to_string()
     } else {
         value
     };
     if required && resolved.is_empty() {
-        return Err(String::from("a value is required"));
+        return Err(String::from(
+            "a value is required",
+        ));
     }
     Ok(resolved)
 }
@@ -369,7 +449,10 @@ pub fn confirm(
         None,
         false,
     )?;
-    match answer.to_lowercase().as_str() {
+    match answer
+        .to_lowercase()
+        .as_str()
+    {
         "y" | "yes" => Ok(true),
         "n" | "no" => Ok(false),
         "" => Ok(default),
@@ -377,7 +460,8 @@ pub fn confirm(
     }
 }
 
-/// Choose one option with arrow keys, or by number in a non-interactive terminal.
+/// Choose one option with arrow keys, or by number in a
+/// non-interactive terminal.
 pub fn select(
     label: &str,
     options: &[&str],
@@ -394,10 +478,15 @@ pub fn select(
         ));
     }
     if cursor_controls_enabled() {
-        return interactive_select(label, options, default);
+        return interactive_select(
+            label, options, default,
+        );
     }
     println!("{}", paint(label, Color::Accent));
-    for (index, option) in options.iter().enumerate() {
+    for (index, option) in options
+        .iter()
+        .enumerate()
+    {
         println!(
             "  {}  {option}",
             paint(
@@ -423,7 +512,8 @@ pub fn select(
     Ok(selected - 1)
 }
 
-/// Choose any number of options with arrows and the space bar.
+/// Choose any number of options with arrows and the
+/// space bar.
 pub fn multiselect(
     label: &str,
     options: &[&str],
@@ -439,7 +529,10 @@ pub fn multiselect(
             "multiselect requires an interactive terminal with cursor controls",
         ));
     }
-    if defaults.iter().any(|index| *index >= options.len()) {
+    if defaults
+        .iter()
+        .any(|index| *index >= options.len())
+    {
         return Err(String::from(
             "a default selection is outside the available range",
         ));
@@ -461,11 +554,16 @@ pub fn multiselect(
         .iter()
         .enumerate()
         .filter_map(|(index, is_selected)| {
-            if *is_selected { Some(index) } else { None }
+            if *is_selected {
+                Some(index)
+            } else {
+                None
+            }
         })
         .collect())
 }
 
+/// Run the interactive single-choice prompt.
 fn interactive_select(
     label: &str,
     options: &[&str],
@@ -483,6 +581,7 @@ fn interactive_select(
     Ok(index)
 }
 
+/// Handle navigation and selection in the prompt.
 fn interactive_choices(
     label: &str,
     options: &[&str],
@@ -491,20 +590,26 @@ fn interactive_choices(
     multiple: bool,
 ) -> Result<usize, String> {
     use crate::crossterm::ExecutableCommand;
-    use crate::crossterm::cursor::{MoveToColumn, MoveUp};
+    use crate::crossterm::cursor::{
+        MoveToColumn, MoveUp,
+    };
     use crate::crossterm::event::{
-        self, Event, KeyCode, KeyEventKind, KeyModifiers,
+        self, Event, KeyCode, KeyEventKind,
+        KeyModifiers,
     };
     use crate::crossterm::terminal::{
         Clear, ClearType, enable_raw_mode,
     };
     use crate::std::io::stdout;
     use crate::std::sync::Arc;
-    use crate::std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::std::sync::atomic::{
+        AtomicUsize, Ordering,
+    };
     use crate::std::time::Duration;
 
     let mut signals = SignalGuard::new();
-    enable_raw_mode().map_err(|error| error.to_string())?;
+    enable_raw_mode()
+        .map_err(|error| error.to_string())?;
     let _raw_mode = RawMode;
     let interrupted = Arc::new(AtomicUsize::new(0));
     signals.register(
@@ -528,7 +633,8 @@ fn interactive_choices(
     )
     .map_err(|error| error.to_string())?;
     loop {
-        let exit_status = interrupted.load(Ordering::SeqCst);
+        let exit_status =
+            interrupted.load(Ordering::SeqCst);
         if exit_status != 0 {
             finish_choices(&mut output)
                 .map_err(|error| error.to_string())?;
@@ -698,6 +804,7 @@ fn interactive_choices(
     }
 }
 
+/// Render the current set of selectable options.
 fn draw_choices<W: Write>(
     output: &mut W,
     label: &str,
@@ -706,11 +813,20 @@ fn draw_choices<W: Write>(
     selected: &[bool],
     multiple: bool,
 ) -> crate::std::io::Result<()> {
-    write!(output, "{}\r\n", paint(label, Color::Accent))?;
-    for (index, option) in options.iter().enumerate() {
+    write!(
+        output,
+        "{}\r\n",
+        paint(label, Color::Accent)
+    )?;
+    for (index, option) in options
+        .iter()
+        .enumerate()
+    {
         let option = truncate(
             option,
-            columns().saturating_sub(10).max(10),
+            columns()
+                .saturating_sub(10)
+                .max(10),
         );
         let marker = if index == cursor {
             paint("›", Color::Green)
@@ -722,10 +838,15 @@ fn draw_choices<W: Write>(
         } else {
             "   "
         };
-        let value =
-            crate::std::format!("  {marker} {check} {option}");
+        let value = crate::std::format!(
+            "  {marker} {check} {option}"
+        );
         if index == cursor {
-            write!(output, "{}", reverse_video(&value))?;
+            write!(
+                output,
+                "{}",
+                reverse_video(&value)
+            )?;
         } else {
             write!(output, "{value}")?;
         }
@@ -746,6 +867,7 @@ fn draw_choices<W: Write>(
     output.flush()
 }
 
+/// Finish the selector and restore its output.
 fn finish_choices<W: Write>(
     output: &mut W,
 ) -> crate::std::io::Result<()> {
@@ -753,6 +875,7 @@ fn finish_choices<W: Write>(
     output.flush()
 }
 
+/// Apply reverse video to the selected option.
 fn reverse_video(value: &str) -> String {
     if colors_enabled() {
         crate::std::format!("\u{1b}[7m{value}\u{1b}[0m")
@@ -761,8 +884,13 @@ fn reverse_video(value: &str) -> String {
     }
 }
 
+/// Limit displayed text to the available width.
 fn truncate(value: &str, maximum: usize) -> String {
-    if value.chars().count() <= maximum {
+    if value
+        .chars()
+        .count()
+        <= maximum
+    {
         return String::from(value);
     }
     let mut shortened = value
@@ -776,6 +904,7 @@ fn truncate(value: &str, maximum: usize) -> String {
 struct RawMode;
 
 impl Drop for RawMode {
+    /// Restore terminal state when the guard exits.
     fn drop(&mut self) {
         let _ = crate::crossterm::terminal::disable_raw_mode();
     }
@@ -784,10 +913,12 @@ impl Drop for RawMode {
 struct SignalGuard(Vec<crate::signal_hook::SigId>);
 
 impl SignalGuard {
+    /// Initialize the terminal signal guard.
     fn new() -> Self {
         Self(Vec::new())
     }
 
+    /// Register a signal with the cleanup guard.
     fn register(
         &mut self,
         signal: crate::std::os::raw::c_int,
@@ -806,14 +937,19 @@ impl SignalGuard {
                 "could not register terminal signal handler: {error}"
             )
         })?;
-        self.0.push(id);
+        self.0
+            .push(id);
         Ok(())
     }
 }
 
 impl Drop for SignalGuard {
+    /// Restore terminal state when the guard exits.
     fn drop(&mut self) {
-        for signal in self.0.drain(..) {
+        for signal in self
+            .0
+            .drain(..)
+        {
             let _ = crate::signal_hook::low_level::unregister(
                 signal,
             );
@@ -828,7 +964,11 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) {
     println!(
         "{}",
         paint(
-            &"─".repeat(heading.chars().count()),
+            &"─".repeat(
+                heading
+                    .chars()
+                    .count()
+            ),
             Color::Muted
         )
     );

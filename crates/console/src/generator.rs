@@ -24,9 +24,11 @@ pub fn name(
     if arguments.len() != 1 {
         return Err(String::from(usage));
     }
-    let value = arguments[0].to_str().ok_or_else(|| {
-        String::from("name must be valid UTF-8")
-    })?;
+    let value = arguments[0]
+        .to_str()
+        .ok_or_else(|| {
+            String::from("name must be valid UTF-8")
+        })?;
     slugify(value)
 }
 
@@ -42,7 +44,9 @@ pub fn slugify(value: &str) -> Result<String, String> {
             {
                 slug.push('_');
             }
-            slug.push((byte as char).to_ascii_lowercase());
+            slug.push(
+                (byte as char).to_ascii_lowercase(),
+            );
             separator = false;
         } else {
             separator = true;
@@ -56,8 +60,11 @@ pub fn slugify(value: &str) -> Result<String, String> {
     Ok(slug)
 }
 
-/// Convert a project name to a lowercase hyphen-separated directory name.
-pub fn project_slugify(value: &str) -> Result<String, String> {
+/// Convert a project name to a lowercase
+/// hyphen-separated directory name.
+pub fn project_slugify(
+    value: &str,
+) -> Result<String, String> {
     let mut slug = String::new();
     let mut separator = false;
     for character in value.chars() {
@@ -94,7 +101,9 @@ pub fn pascal_case(slug: &str) -> String {
             chars
                 .next()
                 .map(|first| {
-                    first.to_ascii_uppercase().to_string()
+                    first
+                        .to_ascii_uppercase()
+                        .to_string()
                         + chars.as_str()
                 })
                 .unwrap_or_default()
@@ -102,7 +111,8 @@ pub fn pascal_case(slug: &str) -> String {
         .collect()
 }
 
-/// Convert a hyphen-separated project slug to a display name.
+/// Convert a hyphen-separated project slug to a display
+/// name.
 pub fn project_display_name(slug: &str) -> String {
     slug.split('-')
         .map(|part| {
@@ -110,7 +120,9 @@ pub fn project_display_name(slug: &str) -> String {
             chars
                 .next()
                 .map(|first| {
-                    first.to_ascii_uppercase().to_string()
+                    first
+                        .to_ascii_uppercase()
+                        .to_string()
                         + chars.as_str()
                 })
                 .unwrap_or_default()
@@ -119,15 +131,19 @@ pub fn project_display_name(slug: &str) -> String {
         .join(" ")
 }
 
-/// Create a file without overwriting an existing file, creating its parents first.
+/// Create a file without overwriting an existing file,
+/// creating its parents first.
 pub fn write_file(
     root: &Path,
     relative: impl AsRef<Path>,
     contents: &str,
 ) -> Result<(), String> {
-    write_file_with_report(root, relative, contents, true)
+    write_file_with_report(
+        root, relative, contents, true,
+    )
 }
 
+/// Create a file and optionally report its creation.
 fn write_file_with_report(
     root: &Path,
     relative: impl AsRef<Path>,
@@ -153,36 +169,53 @@ fn write_file_with_report(
                 path.display()
             )
         })?;
-    file.write_all(contents.as_bytes()).map_err(|error| {
-        format!("could not write `{}`: {error}", path.display())
-    })?;
+    file.write_all(contents.as_bytes())
+        .map_err(|error| {
+            format!(
+                "could not write `{}`: {error}",
+                path.display()
+            )
+        })?;
     if report {
         println!(
             "Created {}",
-            path.strip_prefix(root).unwrap_or(&path).display()
+            path.strip_prefix(root)
+                .unwrap_or(&path)
+                .display()
         );
     }
     Ok(())
 }
 
-/// Register a generated file in the parent Rust `mod.rs` file.
+/// Register a generated file in the parent Rust
+/// `mod.rs` file.
 pub fn register_module(
     root: &Path,
     parent: impl AsRef<Path>,
     module: &str,
 ) -> Result<(), String> {
-    let path = root.join(parent).join("mod.rs");
-    fs::create_dir_all(path.parent().ok_or_else(|| {
-        String::from("module path has no parent")
-    })?)
+    let path = root
+        .join(parent)
+        .join("mod.rs");
+    fs::create_dir_all(
+        path.parent()
+            .ok_or_else(|| {
+                String::from(
+                    "module path has no parent",
+                )
+            })?,
+    )
     .map_err(|error| {
-        format!("could not create module directory: {error}")
+        format!(
+            "could not create module directory: {error}"
+        )
     })?;
 
     let mut source = match fs::read_to_string(&path) {
         Ok(source) => source,
         Err(error)
-            if error.kind() == std::io::ErrorKind::NotFound =>
+            if error.kind()
+                == std::io::ErrorKind::NotFound =>
         {
             String::from("#![no_implicit_prelude]\n\n")
         }
@@ -194,7 +227,10 @@ pub fn register_module(
         }
     };
     let declaration = format!("pub mod {module};");
-    if source.lines().any(|line| line.trim() == declaration) {
+    if source
+        .lines()
+        .any(|line| line.trim() == declaration)
+    {
         return Ok(());
     }
     if !source.ends_with('\n') {
@@ -206,27 +242,37 @@ pub fn register_module(
     source.push_str(&declaration);
     source.push('\n');
     fs::write(&path, source).map_err(|error| {
-        format!("could not update `{}`: {error}", path.display())
+        format!(
+            "could not update `{}`: {error}",
+            path.display()
+        )
     })
 }
 
-/// A compile-time template supplied by the consuming product.
+/// A compile-time template supplied by the consuming
+/// product.
 #[derive(Clone, Copy)]
 pub struct Template<'a> {
-    /// Relative destination inside the generated project.
+    /// Relative destination inside the generated
+    /// project.
     pub path: &'a str,
     /// Embedded template source.
     pub contents: &'a str,
 }
 
 impl<'a> Template<'a> {
-    /// Declare one embedded template and its generated relative path.
-    pub const fn new(path: &'a str, contents: &'a str) -> Self {
+    /// Declare one embedded template and its generated
+    /// relative path.
+    pub const fn new(
+        path: &'a str,
+        contents: &'a str,
+    ) -> Self {
         Self { path, contents }
     }
 }
 
-/// Write supplied templates after replacing declared placeholder pairs.
+/// Write supplied templates after replacing declared
+/// placeholder pairs.
 pub fn write_templates(
     root: &Path,
     templates: &[Template<'_>],
@@ -240,7 +286,8 @@ pub fn write_templates(
     )
 }
 
-/// Write supplied templates without printing one line for every generated file.
+/// Write supplied templates without printing one line
+/// for every generated file.
 pub fn write_templates_quiet(
     root: &Path,
     templates: &[Template<'_>],
@@ -254,6 +301,7 @@ pub fn write_templates_quiet(
     )
 }
 
+/// Render templates while controlling status output.
 fn write_templates_with_report(
     root: &Path,
     templates: &[Template<'_>],
@@ -261,9 +309,12 @@ fn write_templates_with_report(
     report: bool,
 ) -> Result<(), String> {
     for template in templates {
-        let mut contents = template.contents.to_string();
+        let mut contents = template
+            .contents
+            .to_string();
         for (placeholder, value) in replacements {
-            contents = contents.replace(placeholder, value);
+            contents =
+                contents.replace(placeholder, value);
         }
         write_file_with_report(
             root,
@@ -275,7 +326,8 @@ fn write_templates_with_report(
     Ok(())
 }
 
-/// Create a set of relative directories under a project root.
+/// Create a set of relative directories under a project
+/// root.
 pub fn create_directories<'a>(
     root: &Path,
     paths: impl IntoIterator<Item = &'a str>,
@@ -293,11 +345,21 @@ pub fn create_directories<'a>(
     Ok(())
 }
 
-fn validate_relative_path(path: &Path) -> Result<(), String> {
-    if path.as_os_str().is_empty()
-        || path.components().any(|component| {
-            !matches!(component, Component::Normal(_))
-        })
+/// Reject paths escaping the generation directory.
+fn validate_relative_path(
+    path: &Path,
+) -> Result<(), String> {
+    if path
+        .as_os_str()
+        .is_empty()
+        || path
+            .components()
+            .any(|component| {
+                !matches!(
+                    component,
+                    Component::Normal(_)
+                )
+            })
     {
         return Err(format!(
             "generated path must be a safe relative path: `{}`",

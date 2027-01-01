@@ -3,7 +3,8 @@
 #![deny(unused_must_use)]
 #![deny(missing_docs)]
 
-//! Procedural attributes for declarative console applications.
+//! Procedural attributes for declarative console
+//! applications.
 
 extern crate proc_macro;
 extern crate proc_macro2;
@@ -14,7 +15,9 @@ extern crate syn;
 
 use proc_macro::TokenStream;
 use proc_macro_crate::{FoundCrate, crate_name};
-use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
+use proc_macro2::{
+    Ident, Span, TokenStream as TokenStream2,
+};
 use quote::quote;
 use std::clone::Clone;
 use std::convert::{From, Into};
@@ -27,24 +30,29 @@ use std::vec::Vec;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{
-    Expr, ExprArray, ExprLit, ItemConst, ItemFn, Lit, Meta,
-    Token,
+    Expr, ExprArray, ExprLit, ItemConst, ItemFn, Lit,
+    Meta, Token,
 };
 
-/// Register a compiled command with its declarative metadata.
+/// Register a compiled command with its declarative
+/// metadata.
 #[proc_macro_attribute]
 pub fn command(
     arguments: TokenStream,
     item: TokenStream,
 ) -> TokenStream {
-    match expand_command(arguments.into(), item.into()) {
+    match expand_command(arguments.into(), item.into())
+    {
         Ok(expanded) => expanded.into(),
-        Err(error) => error.into_compile_error().into(),
+        Err(error) => error
+            .into_compile_error()
+            .into(),
     }
 }
 
-/// Attach the build-generated command modules to a product's `PROFILES`
-/// declaration. This macro performs no environment or filesystem access so
+/// Attach the build-generated command modules to a
+/// product's `PROFILES` declaration. This macro
+/// performs no environment or filesystem access so
 /// rust-analyzer can expand it safely.
 #[proc_macro_attribute]
 pub fn profile_registry(
@@ -53,10 +61,13 @@ pub fn profile_registry(
 ) -> TokenStream {
     match expand_profile_registry(item.into()) {
         Ok(expanded) => expanded.into(),
-        Err(error) => error.into_compile_error().into(),
+        Err(error) => error
+            .into_compile_error()
+            .into(),
     }
 }
 
+/// Generate the compiled profile module include.
 fn expand_profile_registry(
     item: TokenStream2,
 ) -> syn::Result<TokenStream2> {
@@ -70,17 +81,22 @@ fn expand_profile_registry(
 
     Ok(quote! {
         #declaration
-        // Cargo's build script creates this file before the product is compiled.
+        // Cargo's build script creates this file before
+        // the product is compiled.
         ::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/profile_commands.rs"));
     })
 }
 
+/// Expand metadata into a registered command handler.
 fn expand_command(
     arguments: TokenStream2,
     item: TokenStream2,
 ) -> syn::Result<TokenStream2> {
     let function: ItemFn = syn::parse2(item)?;
-    let identifier = function.sig.ident.clone();
+    let identifier = function
+        .sig
+        .ident
+        .clone();
     let mut name = None;
     let mut description = None;
     let mut usage = None;
@@ -88,7 +104,8 @@ fn expand_command(
     let mut context = String::from("any");
     let mut hidden = false;
 
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
+    let parser =
+        Punctuated::<Meta, Token![,]>::parse_terminated;
     for meta in parser.parse2(arguments)? {
         let Meta::NameValue(value) = meta else {
             return Err(syn::Error::new_spanned(
@@ -108,8 +125,10 @@ fn expand_command(
             .to_string();
         match key.as_str() {
             "name" => {
-                name =
-                    Some(literal_string(&value.value, "name")?)
+                name = Some(literal_string(
+                    &value.value,
+                    "name",
+                )?)
             }
             "description" => {
                 description = Some(literal_string(
@@ -118,19 +137,28 @@ fn expand_command(
                 )?)
             }
             "usage" => {
-                usage =
-                    Some(literal_string(&value.value, "usage")?)
+                usage = Some(literal_string(
+                    &value.value,
+                    "usage",
+                )?)
             }
             "context" => {
-                context =
-                    literal_string(&value.value, "context")?
+                context = literal_string(
+                    &value.value,
+                    "context",
+                )?
             }
             "hidden" => {
-                hidden = literal_bool(&value.value, "hidden")?
+                hidden = literal_bool(
+                    &value.value,
+                    "hidden",
+                )?
             }
             "aliases" => {
-                aliases =
-                    literal_strings(&value.value, "aliases")?
+                aliases = literal_strings(
+                    &value.value,
+                    "aliases",
+                )?
             }
             _ => {
                 return Err(syn::Error::new_spanned(
@@ -153,7 +181,13 @@ fn expand_command(
             "command metadata requires `description = \"...\"`",
         )
     })?;
-    if name.trim().is_empty() || description.trim().is_empty() {
+    if name
+        .trim()
+        .is_empty()
+        || description
+            .trim()
+            .is_empty()
+    {
         return Err(syn::Error::new_spanned(
             &identifier,
             "command name and description cannot be empty",
@@ -186,6 +220,7 @@ fn expand_command(
     Ok(expanded)
 }
 
+/// Validate a string-valued metadata field.
 fn literal_string(
     expression: &Expr,
     name: &str,
@@ -197,11 +232,14 @@ fn literal_string(
         }) => Ok(value.value()),
         _ => Err(syn::Error::new_spanned(
             expression,
-            ::std::format!("`{name}` must be a string literal"),
+            ::std::format!(
+                "`{name}` must be a string literal"
+            ),
         )),
     }
 }
 
+/// Validate a Boolean metadata field.
 fn literal_bool(
     expression: &Expr,
     name: &str,
@@ -213,16 +251,21 @@ fn literal_bool(
         }) => Ok(value.value),
         _ => Err(syn::Error::new_spanned(
             expression,
-            ::std::format!("`{name}` must be a boolean literal"),
+            ::std::format!(
+                "`{name}` must be a boolean literal"
+            ),
         )),
     }
 }
 
+/// Validate an array of string metadata values.
 fn literal_strings(
     expression: &Expr,
     name: &str,
 ) -> syn::Result<Vec<String>> {
-    let Expr::Array(ExprArray { elems, .. }) = expression else {
+    let Expr::Array(ExprArray { elems, .. }) =
+        expression
+    else {
         return Err(syn::Error::new_spanned(
             expression,
             ::std::format!(
@@ -236,19 +279,26 @@ fn literal_strings(
         .collect()
 }
 
+/// Resolve the console crate or its public facade.
 fn console_path() -> TokenStream2 {
     match crate_name("feluqa-console") {
-        Ok(FoundCrate::Itself) => quote!(::feluqa_console),
+        Ok(FoundCrate::Itself) => {
+            quote!(::feluqa_console)
+        }
         Ok(FoundCrate::Name(name)) => {
             let identifier =
                 Ident::new(&name, Span::call_site());
             quote!(::#identifier)
         }
         Err(_) => match crate_name("feluqa") {
-            Ok(FoundCrate::Itself) => quote!(crate::console),
+            Ok(FoundCrate::Itself) => {
+                quote!(crate::console)
+            }
             Ok(FoundCrate::Name(name)) => {
-                let identifier =
-                    Ident::new(&name, Span::call_site());
+                let identifier = Ident::new(
+                    &name,
+                    Span::call_site(),
+                );
                 quote!(::#identifier::console)
             }
             Err(_) => quote!(::feluqa_console),

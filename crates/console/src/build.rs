@@ -19,13 +19,15 @@ use std::result::Result::{Err, Ok};
 use std::string::{String, ToString};
 use std::vec::Vec;
 
-/// Recursively scan each declared profile command directory, compile only Rust files carrying a
-/// `#[feluqa_console::command]` declaration and include top-level profile runtime
-/// modules automatically. Write declarations to
-/// `OUT_DIR/profile_commands.rs`.
+/// Recursively scan each declared profile command
+/// directory, compile only Rust files carrying a
+/// `#[feluqa_console::command]` declaration and include
+/// top-level profile runtime modules automatically.
+/// Write declarations to `OUT_DIR/profile_commands.rs`.
 /// Call from `build.rs` with the runtime profile slice.
-/// Command directory paths are relative to `source_root`, matching each
-/// profile's `commands_directory` field.
+/// Command directory paths are relative to
+/// `source_root`, matching each profile's
+/// `commands_directory` field.
 pub fn compile_profiles(
     source_root: &str,
     profiles: &[Profile],
@@ -34,17 +36,22 @@ pub fn compile_profiles(
         .iter()
         .map(|profile| {
             (
-                profile.id.to_string(),
-                profile.commands_directory.to_string(),
+                profile
+                    .id
+                    .to_string(),
+                profile
+                    .commands_directory
+                    .to_string(),
             )
         })
         .collect();
     compile_profile_sources(source_root, &profiles)
 }
 
-/// Read `PROFILES` from a product's Rust entrypoint and compile those
-/// declared command directories. This lets a single `main.rs` be the
-/// source of truth for both Cargo's build script and the running product.
+/// Read `PROFILES` from a product's Rust entrypoint and
+/// compile those declared command directories. This
+/// lets a single `main.rs` be the source of truth for
+/// both Cargo's build script and the running product.
 pub fn compile_profiles_from_source(
     source_root: &str,
     profile_source: &str,
@@ -68,6 +75,7 @@ pub fn compile_profiles_from_source(
     compile_profile_sources(source_root, &profiles)
 }
 
+/// Extract profile identifiers and command folders.
 fn profile_specs(
     contents: &str,
 ) -> Result<Vec<(String, String)>, String> {
@@ -103,7 +111,8 @@ fn profile_specs(
     };
     let mut profiles = Vec::new();
     for entry in &array.elems {
-        let Expr::Struct(ExprStruct { fields, .. }) = entry
+        let Expr::Struct(ExprStruct { fields, .. }) =
+            entry
         else {
             return Err(String::from(
                 "each `PROFILES` entry must be a Profile struct",
@@ -112,7 +121,8 @@ fn profile_specs(
         let mut id = None;
         let mut directory = None;
         for field in fields {
-            let Member::Named(name) = &field.member else {
+            let Member::Named(name) = &field.member
+            else {
                 continue;
             };
             let Expr::Lit(ExprLit {
@@ -122,7 +132,10 @@ fn profile_specs(
             else {
                 continue;
             };
-            match name.to_string().as_str() {
+            match name
+                .to_string()
+                .as_str()
+            {
                 "id" => id = Some(value.value()),
                 "commands_directory" => {
                     directory = Some(value.value())
@@ -145,6 +158,7 @@ fn profile_specs(
     Ok(profiles)
 }
 
+/// Generate module declarations for each profile.
 fn compile_profile_sources(
     source_root: &str,
     profiles: &[(String, String)],
@@ -155,10 +169,14 @@ fn compile_profile_sources(
     );
     let root = manifest.join(source_root);
     let output = PathBuf::from(
-        env::var_os("OUT_DIR").ok_or("OUT_DIR is missing")?,
+        env::var_os("OUT_DIR")
+            .ok_or("OUT_DIR is missing")?,
     )
     .join("profile_commands.rs");
-    println!("cargo:rerun-if-changed={}", root.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.display()
+    );
     let mut source = String::new();
     let mut visited = Vec::new();
     for (profile_id, command_directory) in profiles {
@@ -197,7 +215,8 @@ fn compile_profile_sources(
         let mut files = Vec::new();
         collect(&profile_directory, &mut files)?;
         files.sort();
-        let profile_module = profile_support_name(profile_id);
+        let profile_module =
+            profile_support_name(profile_id);
         let mut runtime_modules = Vec::new();
         for file in files {
             println!(
@@ -213,7 +232,9 @@ fn compile_profile_sources(
             if !has_command(&contents)? {
                 if file.parent()
                     == Some(profile_directory.as_path())
-                    && file.file_stem().is_some()
+                    && file
+                        .file_stem()
+                        .is_some()
                 {
                     runtime_modules.push((
                         file.file_stem()
@@ -230,8 +251,10 @@ fn compile_profile_sources(
             let command_relative = file
                 .strip_prefix(&profile_directory)
                 .map_err(|error| error.to_string())?;
-            let module =
-                module_name(profile_id, command_relative);
+            let module = module_name(
+                profile_id,
+                command_relative,
+            );
             std::writeln!(
                 &mut source,
                 "#[path = {:?}] mod {module};",
@@ -256,9 +279,11 @@ fn compile_profile_sources(
             .map_err(|error| error.to_string())?;
         }
     }
-    fs::write(output, source).map_err(|error| error.to_string())
+    fs::write(output, source)
+        .map_err(|error| error.to_string())
 }
 
+/// Recursively collect Rust files from a directory.
 fn collect(
     directory: &Path,
     files: &mut Vec<PathBuf>,
@@ -269,68 +294,98 @@ fn collect(
     for entry in fs::read_dir(directory)
         .map_err(|error| error.to_string())?
     {
-        let path =
-            entry.map_err(|error| error.to_string())?.path();
+        let path = entry
+            .map_err(|error| error.to_string())?
+            .path();
         if path.is_dir() {
             collect(&path, files)?;
-        } else if path.extension() == Some(OsStr::new("rs")) {
+        } else if path.extension()
+            == Some(OsStr::new("rs"))
+        {
             files.push(path);
         }
     }
     Ok(())
 }
 
+/// Derive the unique module name for a command.
 fn module_name(profile: &str, path: &Path) -> String {
     let mut name = String::from("__feluqa_command_");
-    name.push_str(&profile.chars().count().to_string());
+    name.push_str(
+        &profile
+            .chars()
+            .count()
+            .to_string(),
+    );
     name.push('_');
     for character in profile.chars() {
-        name.push(if character.is_ascii_alphanumeric() {
-            character.to_ascii_lowercase()
-        } else {
-            '_'
-        });
-    }
-    for component in path.components() {
-        name.push('_');
-        for character in
-            component.as_os_str().to_string_lossy().chars()
-        {
-            name.push(if character.is_ascii_alphanumeric() {
+        name.push(
+            if character.is_ascii_alphanumeric() {
                 character.to_ascii_lowercase()
             } else {
                 '_'
-            });
+            },
+        );
+    }
+    for component in path.components() {
+        name.push('_');
+        for character in component
+            .as_os_str()
+            .to_string_lossy()
+            .chars()
+        {
+            name.push(
+                if character.is_ascii_alphanumeric() {
+                    character.to_ascii_lowercase()
+                } else {
+                    '_'
+                },
+            );
         }
     }
     name
 }
 
+/// Derive the module name for profile support files.
 fn profile_support_name(profile: &str) -> String {
     let mut name = String::from("__feluqa_profile_");
     for character in profile.chars() {
-        name.push(if character.is_ascii_alphanumeric() {
-            character.to_ascii_lowercase()
-        } else {
-            '_'
-        });
+        name.push(
+            if character.is_ascii_alphanumeric() {
+                character.to_ascii_lowercase()
+            } else {
+                '_'
+            },
+        );
     }
     name
 }
 
+/// Detect command attributes in parsed Rust source.
 fn has_command(contents: &str) -> Result<bool, String> {
     let syntax = crate::syn::parse_file(contents)
         .map_err(|error| error.to_string())?;
-    Ok(syntax.items.iter().any(|item| {
-        let crate::syn::Item::Fn(function) = item else {
-            return false;
-        };
-        function.attrs.iter().any(|attribute| {
-            attribute.path().segments.last().is_some_and(
-                |segment| segment.ident == "command",
-            )
-        })
-    }))
+    Ok(syntax
+        .items
+        .iter()
+        .any(|item| {
+            let crate::syn::Item::Fn(function) = item
+            else {
+                return false;
+            };
+            function
+                .attrs
+                .iter()
+                .any(|attribute| {
+                    attribute
+                        .path()
+                        .segments
+                        .last()
+                        .is_some_and(|segment| {
+                            segment.ident == "command"
+                        })
+                })
+        }))
 }
 
 #[cfg(test)]
@@ -338,17 +393,23 @@ mod tests {
     use super::has_command;
 
     #[test]
+    /// Verify command detection through both public
+    /// paths.
     fn detects_standalone_and_facade_attributes() {
         for source in [
             "#[feluqa_console::command(name = \"hello\")] fn hello() {}",
             "#[feluqa::console::command(name = \"hello\")] fn hello() {}",
             "#[command(name = \"hello\")] fn hello() {}",
         ] {
-            ::std::assert!(has_command(source).unwrap());
+            ::std::assert!(
+                has_command(source).unwrap()
+            );
         }
         ::std::assert!(
-            !has_command("// #[command]\nfn helper() {}")
-                .unwrap()
+            !has_command(
+                "// #[command]\nfn helper() {}"
+            )
+            .unwrap()
         );
     }
 }
