@@ -125,7 +125,7 @@ impl MakeConsole {
             ConsoleHostDescriptor,
         >()
         .find(|provider| {
-            (provider.supports_profile)(&profile.id)
+            (provider.supports_profile)(profile.id)
         });
         let current = match std::env::current_dir() {
             Ok(directory) => directory,

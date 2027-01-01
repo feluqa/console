@@ -313,16 +313,16 @@ impl CommandRegistry {
         notice: Option<&str>,
     ) -> Result<(), RegistryError> {
         use std::io::{self, Write};
-        if topic.is_none() {
-            if let Some(header) = profile.header {
-                let header = header();
-                if !header.is_empty() {
-                    match writeln!(io::stdout().lock(), "{header}\n") {
+        if topic.is_none()
+            && let Some(header) = profile.header
+        {
+            let header = header();
+            if !header.is_empty() {
+                match writeln!(io::stdout().lock(), "{header}\n") {
                         Ok(()) => {},
                         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
                         Err(error) => return Err(io_error(error)),
                     }
-                }
             }
         }
         self.print_help(
