@@ -15,6 +15,7 @@ extern crate cliclack;
 extern crate core;
 extern crate crossterm;
 extern crate feluqa_console_macros;
+/// Registration backend used by the command macros.
 pub extern crate inventory;
 extern crate prompt_style;
 extern crate self as feluqa_console;
@@ -30,22 +31,28 @@ mod command;
 mod terminal;
 mod tooling;
 
+/// Host registration contract for macro expansion.
+pub use application::ConsoleHostDescriptor;
+pub(crate) use application::Profiles;
 pub use application::{
-    ConsoleHost, ConsoleHostDescriptor, MakeConsole,
-    Profile, Profiles, profile,
+    ConsoleHost, MakeConsole, Profile,
 };
-pub use command::error::Error;
-pub use command::{
-    CommandContext, CommandDescriptor, CommandRegistry,
-    CommandResult, ParsedCommand, RegistryError, error,
-    parse, parse_in_context,
+/// Register a product's declared console profiles.
+pub mod profile {
+    pub use crate::feluqa_console_macros::profile_registry as registry;
+}
+/// Command registration contract for macro expansion.
+pub use command::CommandDescriptor;
+pub use command::error::{Error, Kind as ErrorKind};
+pub use command::{CommandContext, CommandResult};
+pub(crate) use command::{
+    CommandRegistry, ParsedCommand, RegistryError,
+    error, parse_in_context,
 };
-pub use stepper::{Step, Stepper};
 pub use terminal::Timer;
-pub use terminal::stepper;
+pub use terminal::stepper::{Step, Stepper};
 #[cfg(feature = "build")]
 pub use tooling::build;
-pub use tooling::generator;
 
 pub use terminal::{
     Color, OutputStyle, blank_line, callout,

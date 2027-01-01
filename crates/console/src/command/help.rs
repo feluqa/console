@@ -248,8 +248,7 @@ impl CommandRegistry {
             })
             .max()
             .unwrap_or(4)
-            .max(4)
-            .min(20);
+            .clamp(4, 20);
         for (group, commands) in groups {
             writeln!(
                 output,

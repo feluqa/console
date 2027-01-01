@@ -2,7 +2,6 @@
 
 extern crate std;
 
-use crate::Profile;
 use std::clone::Clone;
 use std::convert::From;
 use std::env;
@@ -18,35 +17,6 @@ use std::result::Result;
 use std::result::Result::{Err, Ok};
 use std::string::{String, ToString};
 use std::vec::Vec;
-
-/// Recursively scan each declared profile command
-/// directory, compile only Rust files carrying a
-/// `#[feluqa_console::command]` declaration and include
-/// top-level profile runtime modules automatically.
-/// Write declarations to `OUT_DIR/profile_commands.rs`.
-/// Call from `build.rs` with the runtime profile slice.
-/// Command directory paths are relative to
-/// `source_root`, matching each profile's
-/// `commands_directory` field.
-pub fn compile_profiles(
-    source_root: &str,
-    profiles: &[Profile],
-) -> Result<(), String> {
-    let profiles: Vec<(String, String)> = profiles
-        .iter()
-        .map(|profile| {
-            (
-                profile
-                    .id
-                    .to_string(),
-                profile
-                    .commands_directory
-                    .to_string(),
-            )
-        })
-        .collect();
-    compile_profile_sources(source_root, &profiles)
-}
 
 /// Read `PROFILES` from a product's Rust entrypoint and
 /// compile those declared command directories. This

@@ -9,7 +9,12 @@ mod registry;
 pub use context::{
     CommandContext, CommandDescriptor, CommandResult,
 };
-pub use parser::{
-    ParsedCommand, parse, parse_in_context,
+pub(crate) use parser::{
+    ParsedCommand, parse_in_context,
 };
-pub use registry::{CommandRegistry, RegistryError};
+pub(crate) use registry::{
+    CommandRegistry, RegistryError,
+};
+
+#[cfg(test)]
+mod tests;

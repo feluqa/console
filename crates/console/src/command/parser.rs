@@ -10,22 +10,9 @@ use ::core::iter::Iterator;
 use ::core::option::Option::{self, None, Some};
 use ::core::result::Result::{self, Err, Ok};
 
-/// Parse a command path by selecting the longest
-/// registered path prefix.
-pub fn parse<'a>(
-    registry: &CommandRegistry,
-    profile: &str,
-    words: &'a [String],
-) -> Result<ParsedCommand<'a>, RegistryError> {
-    parse_descriptors(
-        registry.commands(profile, true),
-        words,
-    )
-}
-
 /// Parse only commands available in the selected
 /// product context.
-pub fn parse_in_context<'a>(
+pub(crate) fn parse_in_context<'a>(
     registry: &CommandRegistry,
     profile: &str,
     words: &'a [String],
@@ -111,9 +98,9 @@ fn parse_descriptors<'a>(
 }
 
 /// Parsed command and untouched argument tail.
-pub struct ParsedCommand<'a> {
+pub(crate) struct ParsedCommand<'a> {
     /// Resolved canonical command.
-    pub descriptor: &'static CommandDescriptor,
+    pub(crate) descriptor: &'static CommandDescriptor,
     /// Arguments after the longest command path.
-    pub arguments: &'a [String],
+    pub(crate) arguments: &'a [String],
 }

@@ -143,6 +143,7 @@ pub(crate) fn diagnostic(
     color: Color,
     message: &str,
 ) {
+    prompt::reset_sequence();
     let label = paint_error(mark, color);
     let mut lines =
         wrap(message, columns().saturating_sub(5))
@@ -180,7 +181,7 @@ pub(crate) fn detail(label: &str, message: &str) {
 }
 
 /// Format a diagnostic with an ASCII status mark.
-pub fn status_block(
+fn status_block(
     message: &str,
     style: OutputStyle,
 ) -> String {
@@ -214,10 +215,7 @@ pub fn status_block(
 }
 
 /// Return a colored ASCII status label.
-pub fn badge(
-    label: &str,
-    style: OutputStyle,
-) -> String {
+fn badge(label: &str, style: OutputStyle) -> String {
     let color = match style {
         OutputStyle::Info => Color::Cyan,
         OutputStyle::Success => Color::Green,
@@ -232,6 +230,7 @@ pub fn badge(
 
 /// Write a command result to stdout, safely on pipes.
 pub fn output(message: &str) -> Result<(), Error> {
+    prompt::reset_sequence();
     let result =
         writeln!(io::stdout().lock(), "{message}");
     match result {
@@ -259,18 +258,20 @@ pub fn echo(message: &str, style: OutputStyle) {
 
 /// Write diagnostics to stderr, never to stdout.
 fn emit_status(message: &str, style: OutputStyle) {
+    prompt::reset_sequence();
     eprint!("{}", status_block(message, style));
     let _ = io::stderr().flush();
 }
 
 /// Write a blank line.
 pub fn blank_line() {
+    prompt::reset_sequence();
     println!();
 }
 
 /// Format a command and description with
 /// terminal-width-aware dotted leaders.
-pub fn command_entry(
+pub(crate) fn command_entry(
     name: &str,
     description: &str,
 ) -> String {

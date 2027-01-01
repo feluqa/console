@@ -1,11 +1,11 @@
 //! Console profiles and executable selection.
 
 use crate::RegistryError;
-pub use crate::feluqa_console_macros::profile_registry as registry;
 use ::alloc::string::{String, ToString};
+use ::alloc::vec::Vec;
 use ::core::clone::Clone;
 use ::core::convert::From;
-use ::core::iter::Iterator;
+use ::core::iter::{self, Iterator};
 use ::core::option::Option::{self};
 use ::core::result::Result::{self, Err, Ok};
 
@@ -32,34 +32,45 @@ pub struct Profile {
 
 /// Configured profile registry shared by products built
 /// on Feluqa Console.
-pub struct Profiles {
+pub(crate) struct Profiles {
     entries: &'static [Profile],
 }
 
 impl Profiles {
     /// Create a profile set and verify unique IDs and
     /// aliases.
-    pub fn new(
+    pub(crate) fn new(
         entries: &'static [Profile],
     ) -> Result<Self, RegistryError> {
-        for (index, profile) in entries
-            .iter()
-            .enumerate()
-        {
-            if entries[..index]
-                .iter()
-                .any(|previous| {
-                    previous.id == profile.id
-                        || previous
-                            .launch_aliases
-                            .iter()
-                            .any(|alias| {
-                                profile
-                                    .launch_aliases
-                                    .contains(alias)
-                            })
-                })
+        if entries.is_empty() {
+            return Err(RegistryError::UnknownProfile(
+                String::from(
+                    "no profiles are configured",
+                ),
+            ));
+        }
+        let mut identifiers = Vec::new();
+        let mut binaries = Vec::new();
+        for profile in entries {
+            if profile
+                .id
+                .is_empty()
+                || profile
+                    .binary_name
+                    .is_empty()
+                || profile
+                    .name
+                    .is_empty()
             {
+                return Err(
+                    RegistryError::UnknownProfile(
+                        String::from(
+                            "profile fields must not be empty",
+                        ),
+                    ),
+                );
+            }
+            if identifiers.contains(&profile.id) {
                 return Err(
                     RegistryError::DuplicatePath(
                         profile
@@ -68,13 +79,34 @@ impl Profiles {
                     ),
                 );
             }
+            identifiers.push(profile.id);
+            // All executable names resolve unambiguously.
+            for name in iter::once(profile.binary_name)
+                .chain(
+                    profile
+                        .launch_aliases
+                        .iter()
+                        .copied(),
+                )
+            {
+                if name.is_empty()
+                    || binaries.contains(&name)
+                {
+                    return Err(
+                        RegistryError::DuplicatePath(
+                            name.to_string(),
+                        ),
+                    );
+                }
+                binaries.push(name);
+            }
         }
         Ok(Self { entries })
     }
 
     /// Resolve an ID or executable alias; `default` is
     /// the first entry.
-    pub fn select(
+    pub(crate) fn select(
         &self,
         requested: Option<&str>,
         executable: Option<&str>,

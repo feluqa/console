@@ -16,7 +16,7 @@ use ::core::write;
 /// Error encountered while creating or querying a
 /// command registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RegistryError {
+pub(crate) enum RegistryError {
     /// Two commands or aliases resolve to the same
     /// path.
     DuplicatePath(String),
@@ -88,14 +88,15 @@ impl fmt::Display for RegistryError {
 
 /// Deterministic view over the linked command
 /// inventory.
-pub struct CommandRegistry {
+pub(crate) struct CommandRegistry {
     commands: Vec<&'static CommandDescriptor>,
 }
 
 impl CommandRegistry {
     /// Collect, sort and validate every linked command
     /// descriptor.
-    pub fn discover() -> Result<Self, RegistryError> {
+    pub(crate) fn discover()
+    -> Result<Self, RegistryError> {
         let mut commands: Vec<
             &'static CommandDescriptor,
         > = inventory::iter::<CommandDescriptor>()
@@ -138,7 +139,7 @@ impl CommandRegistry {
 
     /// List commands visible in a profile, sorted by
     /// canonical name.
-    pub fn commands(
+    pub(crate) fn commands(
         &self,
         profile: &str,
         include_hidden: bool,
@@ -157,7 +158,7 @@ impl CommandRegistry {
 
     /// List commands available to a profile in a
     /// product-defined context.
-    pub fn commands_in_context(
+    pub(crate) fn commands_in_context(
         &self,
         profile: &str,
         include_hidden: bool,
@@ -176,7 +177,7 @@ impl CommandRegistry {
 
     /// Resolve a canonical path or alias for the
     /// selected profile.
-    pub fn resolve(
+    pub(crate) fn resolve(
         &self,
         profile: &str,
         path: &str,
@@ -198,39 +199,6 @@ impl CommandRegistry {
                     path.to_string(),
                 )
             })
-    }
-
-    /// Resolve a command only when it is available in
-    /// the detected context.
-    pub fn resolve_in_context(
-        &self,
-        profile: &str,
-        path: &str,
-        context: &str,
-    ) -> Result<&'static CommandDescriptor, RegistryError>
-    {
-        match self.resolve(profile, path) {
-            Ok(command)
-                if context_matches(
-                    command.context,
-                    context,
-                ) =>
-            {
-                Ok(command)
-            }
-            Ok(command) => Err(
-                RegistryError::UnavailableInContext {
-                    path: command
-                        .name
-                        .to_string(),
-                    required: command
-                        .context
-                        .to_string(),
-                    active: context.to_string(),
-                },
-            ),
-            Err(error) => Err(error),
-        }
     }
 
     /// Suggest up to three nearby available commands.

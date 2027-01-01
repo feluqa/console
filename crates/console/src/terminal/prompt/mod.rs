@@ -2,13 +2,16 @@
 
 mod frame;
 mod theme;
+use self::frame::Frame;
 use self::theme::PromptTheme;
+use crate::terminal::{Color, paint_error};
 use crate::{Error, cliclack};
 use ::std::io;
 use ::std::iter::Iterator;
 use ::std::option::Option::{self, Some};
 use ::std::result::Result::{self, Err, Ok};
 use ::std::string::{String, ToString};
+use ::std::sync::atomic::{AtomicBool, Ordering};
 use ::std::vec::Vec;
 
 /// Convert interrupted prompts into typed cancellation.
@@ -28,11 +31,32 @@ fn answer<T>(value: io::Result<T>) -> Result<T, Error> {
     }
 }
 
-/// Separate successive prompts from preceding output.
-fn begin_prompt() {
-    ::std::eprintln!();
+/// Track whether the next prompt continues a sequence.
+static CONTINUING: AtomicBool = AtomicBool::new(false);
+
+/// Close the prompt sequence before ordinary output.
+pub(super) fn reset_sequence() {
+    CONTINUING.store(false, Ordering::Relaxed);
+}
+
+/// Draw the first margin or a connecting rail.
+fn begin_prompt(disabled: &[&str]) {
+    if CONTINUING.swap(true, Ordering::Relaxed) {
+        ::std::eprintln!(
+            "{}",
+            paint_error(
+                Frame::current().rail,
+                Color::Muted
+            )
+        );
+    } else {
+        ::std::eprintln!();
+    }
     cliclack::set_theme(PromptTheme {
-        disabled: Vec::new(),
+        disabled: disabled
+            .iter()
+            .map(|value| value.to_string())
+            .collect(),
     });
 }
 
@@ -43,7 +67,7 @@ pub(crate) fn text(
     default: Option<&str>,
     required: bool,
 ) -> Result<String, Error> {
-    begin_prompt();
+    begin_prompt(&[]);
     let mut input =
         cliclack::input(label).required(required);
     if let Some(default) = default {
@@ -60,7 +84,7 @@ pub(crate) fn confirm(
     label: &str,
     default: bool,
 ) -> Result<bool, Error> {
-    begin_prompt();
+    begin_prompt(&[]);
     answer(
         cliclack::confirm(label)
             .initial_value(default)
@@ -84,13 +108,7 @@ pub(crate) fn select_with_disabled(
     disabled: &[&str],
     default: usize,
 ) -> Result<usize, Error> {
-    ::std::eprintln!();
-    cliclack::set_theme(PromptTheme {
-        disabled: disabled
-            .iter()
-            .map(|value| value.to_string())
-            .collect(),
-    });
+    begin_prompt(disabled);
     // Disabled items are never registered as options.
     let mut prompt =
         cliclack::select(label).initial_value(default);
@@ -109,7 +127,7 @@ pub(crate) fn multiselect(
     options: &[&str],
     defaults: &[usize],
 ) -> Result<Vec<usize>, Error> {
-    begin_prompt();
+    begin_prompt(&[]);
     let mut prompt = cliclack::multiselect(label)
         .initial_values(defaults.to_vec())
         .required(false);

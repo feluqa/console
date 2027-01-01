@@ -26,38 +26,9 @@ pub struct CommandContext<'a> {
 }
 
 impl<'a> CommandContext<'a> {
-    /// Create a context for a product-specific command
-    /// host.
-    pub fn new(
-        profile: &'a str,
-        arguments: &'a [String],
-        host: &'a mut dyn Any,
-    ) -> Self {
-        Self::new_in_context(
-            profile, "any", arguments, host,
-        )
-    }
-
-    /// Create a command context with the product's
-    /// detected execution context.
-    pub fn new_in_context(
-        profile: &'a str,
-        command_context: &'a str,
-        arguments: &'a [String],
-        host: &'a mut dyn Any,
-    ) -> Self {
-        Self::new_in_context_with_notice(
-            profile,
-            command_context,
-            None,
-            arguments,
-            host,
-        )
-    }
-
     /// Create a command context with product-defined
     /// context information.
-    pub fn new_in_context_with_notice(
+    pub(crate) fn new_in_context_with_notice(
         profile: &'a str,
         command_context: &'a str,
         context_notice: Option<&'static str>,

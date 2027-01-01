@@ -47,10 +47,16 @@ fn wait_for(
 }
 
 /// Send keystrokes using the system PTY test harness.
-fn exercise(cancel: bool) -> Vec<u8> {
+fn exercise(cancel: bool, unicode: bool) -> Vec<u8> {
     // `script` only provides the test's controlling TTY.
     // The actual interactive program is the Rust binary.
-    let mut child = Command::new("script")
+    let mut command = Command::new("script");
+    if unicode {
+        command.env_remove("NO_COLOR");
+    } else {
+        command.env("NO_COLOR", "1");
+    }
+    let mut child = command
         .args([
             "-qefc",
             "exec \"$FELUQA_TEST_DEMO\" prompts",
@@ -62,7 +68,9 @@ fn exercise(cancel: bool) -> Vec<u8> {
         )
         .env("TERM", "xterm-256color")
         .env("COLUMNS", "80")
-        .env("NO_COLOR", "1")
+        .env("LC_ALL", "C.UTF-8")
+        .env("CLICOLOR", "0")
+        .env_remove("FELUQA_ASCII")
         .env_remove("CI")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -178,33 +186,58 @@ fn exercise(cancel: bool) -> Vec<u8> {
 /// Disabled choices never receive focus or submission.
 #[test]
 fn disabled_options_are_not_selectable() {
-    let data = exercise(false);
+    let data = exercise(false, false);
     assert!(contains(
         &data,
         b"(-) Desktop (coming soon)"
     ));
+    // Each submitted frame is followed by a rail.
+    let rail = b"\x1b[?25h|\r\n\x1b[?25l";
+    assert_eq!(
+        data.windows(rail.len())
+            .filter(|line| *line == rail)
+            .count(),
+        2
+    );
     assert!(!contains(&data, b"> (*) Desktop"));
     assert!(!contains(&data, b"Alice: Desktop"));
     assert!(
         contains(&data, b"Alice: Web")
             || contains(&data, b"Alice: CLI")
     );
-    assert!(data
-        .iter()
-        .all(|byte| byte.is_ascii()));
+    assert!(
+        data.iter()
+            .all(|byte| byte.is_ascii())
+    );
 }
 
 /// A cancelled prompt prints only one ASCII diagnostic.
 #[test]
 fn cancellation_is_rendered_once() {
-    let data = exercise(true);
+    let data = exercise(true, false);
     assert_eq!(
         data.windows(9)
             .filter(|window| *window == b"Cancelled")
             .count(),
         1
     );
-    assert!(data
-        .iter()
-        .all(|byte| byte.is_ascii()));
+    assert!(
+        data.iter()
+            .all(|byte| byte.is_ascii())
+    );
+}
+
+/// The Unicode palette connects the same components.
+#[test]
+fn rounded_frames_share_the_connecting_rail() {
+    let data = exercise(false, true);
+    let rail =
+        "\x1b[?25h\u{2502}\r\n\x1b[?25l".as_bytes();
+    assert_eq!(
+        data.windows(rail.len())
+            .filter(|line| *line == rail)
+            .count(),
+        2
+    );
+    assert!(contains(&data, "\u{256e}".as_bytes()));
 }

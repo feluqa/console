@@ -1,8 +1,3 @@
-#![no_implicit_prelude]
-#![deny(unused_must_use)]
-#![deny(missing_docs)]
-#![deny(unsafe_code)]
-
 //! Integration tests for command discovery and
 //! dispatch.
 
@@ -10,9 +5,8 @@ use ::std::borrow::ToOwned;
 use ::std::string::String;
 use ::std::{assert, assert_eq};
 extern crate core;
-extern crate feluqa_console as console;
 extern crate std;
-use console::{
+use crate::{
     CommandContext, CommandRegistry, CommandResult,
     parse_in_context,
 };
@@ -21,7 +15,7 @@ mod __feluqa_command_4_demo_greet {
     use super::{CommandContext, CommandResult};
     use ::std::result::Result::Ok;
 
-    #[::console::command(
+    #[::feluqa_console::command(
         name = "greet",
         description = "Greet a person.",
         aliases = ["hello"],
@@ -46,7 +40,7 @@ mod __feluqa_command_4_demo_hidden {
     use super::{CommandContext, CommandResult};
     use ::std::result::Result::Ok;
 
-    #[::console::command(
+    #[::feluqa_console::command(
         name = "internal",
         description = "Internal command.",
         hidden = true,
@@ -71,11 +65,14 @@ fn registers_and_dispatches_alias() {
     )
     .unwrap();
     let mut output = String::new();
-    let mut context = CommandContext::new(
-        "demo",
-        parsed.arguments,
-        &mut output,
-    );
+    let mut context =
+        CommandContext::new_in_context_with_notice(
+            "demo",
+            "any",
+            ::std::option::Option::None,
+            parsed.arguments,
+            &mut output,
+        );
     (parsed
         .descriptor
         .handler)(&mut context)
@@ -99,21 +96,21 @@ fn context_and_hidden_commands_are_respected() {
             .len(),
         2
     );
+    let words = ["internal".to_owned()];
     assert!(
-        registry
-            .resolve_in_context(
-                "demo", "internal", "any"
-            )
-            .is_err()
+        parse_in_context(
+            &registry, "demo", &words, "any"
+        )
+        .is_err()
     );
     assert!(
-        registry
-            .resolve_in_context(
-                "demo",
-                "internal",
-                "workspace"
-            )
-            .is_ok()
+        parse_in_context(
+            &registry,
+            "demo",
+            &words,
+            "workspace",
+        )
+        .is_ok()
     );
     assert!(
         registry

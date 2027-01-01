@@ -20,9 +20,7 @@ pub(super) struct PromptTheme {
 
 /// Match Laravel's compact box size, adapting to width.
 fn width() -> usize {
-    terminal::columns()
-        .min(68)
-        .max(8)
+    terminal::columns().clamp(8, 68)
 }
 
 /// Right-pad without counting ANSI control sequences.
