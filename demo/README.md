@@ -10,6 +10,7 @@ cargo run -- hello Yassine
 cargo run -- hi
 cargo run -- add 12 30
 cargo run -- help add
+NO_COLOR=1 cargo run -- steps
 cargo run -- --interactive
 ```
 

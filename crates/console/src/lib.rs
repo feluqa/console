@@ -34,6 +34,10 @@ pub mod build;
 /// Interactive prompts and terminal output.
 pub mod terminal;
 
+/// Nested progress and operation reporting.
+pub mod stepper;
+pub use stepper::{Step, Stepper};
+
 /// Status styles accepted by [`echo`].
 pub use terminal::OutputStyle;
 /// Write a message with an explicit status style.
@@ -1685,7 +1689,7 @@ fn choose_command(
         .iter()
         .map(|command| {
             alloc::format!(
-                "{} — {}",
+                "{} - {}",
                 command.name,
                 command.description
             )

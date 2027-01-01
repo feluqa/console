@@ -94,6 +94,11 @@ pub fn colors_enabled() -> bool {
         && crate::std::env::var("TERM")
             .map(|value| value != "dumb")
             .unwrap_or(true)
+        && crate::std::env::var("CI")
+            .map(|value| {
+                value == "false" || value == "0"
+            })
+            .unwrap_or(true)
 }
 
 /// Apply a terminal color when output is interactive
@@ -122,22 +127,21 @@ pub fn status_block(
     style: OutputStyle,
 ) -> String {
     let label = match style {
-        OutputStyle::Info => "INFO",
-        OutputStyle::Success => "SUCCESS",
-        OutputStyle::Warning => "WARNING",
-        OutputStyle::Error => "ERROR",
+        OutputStyle::Info => "[i]",
+        OutputStyle::Success => "[OK]",
+        OutputStyle::Warning => "[!]",
+        OutputStyle::Error => "[ERROR]",
         OutputStyle::Plain => {
             return crate::std::format!("{message}\n");
         }
     };
     crate::std::format!(
-        "\n{}  {message}\n\n",
+        "\n  {}  {message}\n\n",
         badge(label, style)
     )
 }
 
-/// Return a colored label with a contrasting
-/// background.
+/// Return a colored ASCII status label.
 pub fn badge(
     label: &str,
     style: OutputStyle,
@@ -145,22 +149,19 @@ pub fn badge(
     if !colors_enabled() {
         return String::from(label);
     }
-    let colors = match style {
-        OutputStyle::Info => "30;46",
-        OutputStyle::Success => "30;102",
-        OutputStyle::Warning => "30;103",
-        OutputStyle::Error => "97;41",
+    let color = match style {
+        OutputStyle::Info => Color::Cyan,
+        OutputStyle::Success => Color::Green,
+        OutputStyle::Warning => Color::Yellow,
+        OutputStyle::Error => Color::Red,
         OutputStyle::Plain => {
             return String::from(label);
         }
     };
-    crate::std::format!(
-        "\u{1b}[1;{colors}m {label} \u{1b}[0m"
-    )
+    paint(label, color)
 }
 
-/// Write a message with the selected Laravel-style
-/// status badge.
+/// Write a message with the selected status label.
 pub fn echo(message: &str, style: OutputStyle) {
     let label = match style {
         OutputStyle::Info => Some("INFO"),
@@ -366,7 +367,7 @@ pub fn callout(label: &str, content: &str) {
         "\n{}\n{}\n{content}\n",
         paint(label, Color::Accent),
         paint(
-            &"─".repeat(
+            &"-".repeat(
                 width.min(
                     label
                         .chars()
@@ -829,7 +830,7 @@ fn draw_choices<W: Write>(
                 .max(10),
         );
         let marker = if index == cursor {
-            paint("›", Color::Green)
+            paint(">", Color::Green)
         } else {
             String::from(" ")
         };
@@ -857,9 +858,9 @@ fn draw_choices<W: Write>(
         "{}\r\n",
         paint(
             if multiple {
-                "↑/↓ move · space toggle · enter done · q cancel"
+                "up/down move | space toggle | enter done | q cancel"
             } else {
-                "↑/↓ move · enter select · number shortcut · q cancel"
+                "up/down move | enter select | number shortcut | q cancel"
             },
             Color::Muted
         )
@@ -895,9 +896,9 @@ fn truncate(value: &str, maximum: usize) -> String {
     }
     let mut shortened = value
         .chars()
-        .take(maximum.saturating_sub(1))
+        .take(maximum.saturating_sub(3))
         .collect::<String>();
-    shortened.push('…');
+    shortened.push_str("...");
     shortened
 }
 
@@ -964,7 +965,7 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) {
     println!(
         "{}",
         paint(
-            &"─".repeat(
+            &"-".repeat(
                 heading
                     .chars()
                     .count()

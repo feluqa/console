@@ -5,7 +5,8 @@ A declarative Rust framework for command-line applications.
 - Compiled command registration through `#[command]`.
 - Recursive source discovery and profile-specific command registries.
 - Argument dispatch, aliases, contextual help and product-defined hosts.
-- Optional terminal presentation and interactive prompts.
+- Terminal presentation and interactive prompts.
+- Nested progress steps with ASCII status indicators.
 
 ## Packages
 
