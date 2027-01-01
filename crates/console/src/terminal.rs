@@ -275,20 +275,9 @@ fn emit_status(message: &str, style: OutputStyle) {
     let _ = io::stderr().flush();
 }
 
-/// Write a message using a built-in style name (`info`,
-/// `success`, `warning`, `error`, `plain`).
-pub fn echo_kind(message: &str, style: &str) {
-    echo(message, OutputStyle::from(style));
-}
-
 /// Write a blank line.
-pub fn blankline() {
-    println!();
-}
-
-/// Alias for [`blankline`].
 pub fn blank_line() {
-    blankline();
+    println!();
 }
 
 /// Format a command and description with
