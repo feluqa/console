@@ -247,8 +247,7 @@ fn dispatch(
             registry
                 .write_help(
                     &mut std::io::stderr().lock(),
-                    profile.id,
-                    profile.binary_name,
+                    profile,
                     None,
                     false,
                     command_context,

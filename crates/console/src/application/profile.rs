@@ -25,6 +25,13 @@ pub struct Profile {
     pub commands_directory: &'static str,
     /// Optional application-owned header renderer.
     pub header: Option<fn() -> String>,
+    /// Application-specific global options.
+    pub options:
+        &'static [(&'static str, &'static str)],
+    /// Example invocations, without the executable name.
+    pub examples: &'static [&'static str],
+    /// Optional guidance after the help sections.
+    pub footer: Option<&'static str>,
     /// Optional executable alias that selects this
     /// profile.
     pub launch_aliases: &'static [&'static str],
@@ -161,6 +168,9 @@ mod tests {
         binary_name: "main",
         commands_directory: "commands",
         header: None,
+        options: &[],
+        examples: &[],
+        footer: None,
         launch_aliases: &[],
     };
 

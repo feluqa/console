@@ -1,6 +1,10 @@
 #![no_implicit_prelude]
 
 use crate::error::Error;
+#[cfg(feature = "graphics")]
+mod banner;
+#[cfg(feature = "graphics")]
+pub use banner::{ImageBanner, banner};
 mod prompt;
 pub mod stepper;
 mod timer;
@@ -130,7 +134,7 @@ fn paint_stream(
     }
     let code = match color {
         Color::Accent => "1;94",
-        Color::Cyan => "1;36",
+        Color::Cyan => "36",
         Color::Green => "1;32",
         Color::Yellow => "1;33",
         Color::Red => "1;31",
@@ -273,72 +277,6 @@ pub fn blank_line() {
     println!();
 }
 
-/// Format a command and description with
-/// terminal-width-aware dotted leaders.
-pub(crate) fn command_entry(
-    name: &str,
-    description: &str,
-) -> String {
-    help_entry(name, description, 14)
-}
-
-/// Align help labels without truncating command names.
-pub(crate) fn help_entry(
-    name: &str,
-    description: &str,
-    label_width: usize,
-) -> String {
-    let width = columns();
-    let name_width = name
-        .chars()
-        .count();
-    if name_width <= label_width
-        && width >= label_width + 20
-    {
-        let indent = label_width + 4;
-        let words = wrap(
-            description,
-            width.saturating_sub(indent),
-        );
-        let mut out = crate::std::format!(
-            "  {}{}  {}",
-            paint(name, Color::Cyan),
-            " ".repeat(label_width - name_width),
-            paint(
-                words
-                    .first()
-                    .map(String::as_str)
-                    .unwrap_or(""),
-                Color::Muted
-            )
-        );
-        for line in words
-            .iter()
-            .skip(1)
-        {
-            out.push_str(&crate::std::format!(
-                "\n{}{}",
-                " ".repeat(indent),
-                paint(line, Color::Muted)
-            ));
-        }
-        return out;
-    }
-    let words =
-        wrap(description, width.saturating_sub(6));
-    let mut out = crate::std::format!(
-        "  {}",
-        paint(name, Color::Cyan)
-    );
-    for line in words {
-        out.push_str(&crate::std::format!(
-            "\n      {}",
-            paint(&line, Color::Muted)
-        ));
-    }
-    out
-}
-
 /// Current terminal width, honoring the conventional
 /// `COLUMNS` setting.
 pub fn columns() -> usize {
@@ -348,14 +286,14 @@ pub fn columns() -> usize {
         crate::crossterm::terminal::size()
             .ok()
             .map(|(width, _)| usize::from(width))
-            .filter(|width| (40..=100).contains(width))
+            .filter(|width| *width > 0)
     } else {
         None
     };
     terminal_width
         .or_else(configured_columns)
         .unwrap_or(80)
-        .clamp(40, 100)
+        .clamp(20, 160)
 }
 
 /// Read the terminal width from its environment.
@@ -367,11 +305,14 @@ fn configured_columns() -> Option<usize> {
                 .parse::<usize>()
                 .ok()
         })
-        .filter(|width| (40..=100).contains(width))
+        .filter(|width| *width > 0)
 }
 
 /// Wrap terminal text to the available width.
-fn wrap(value: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(
+    value: &str,
+    width: usize,
+) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in value.split_whitespace() {

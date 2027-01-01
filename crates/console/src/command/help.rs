@@ -1,11 +1,11 @@
-//! Generated help rendering and command groups.
+//! Generated, width-aware help for every profile.
 
 use super::registry::context_matches;
+use crate::alloc;
 use crate::{
     CommandDescriptor, CommandRegistry, Profile,
     RegistryError, terminal,
 };
-use crate::{alloc, std};
 use ::alloc::string::{String, ToString};
 use ::alloc::vec::Vec;
 use ::core::cmp::Ord;
@@ -14,179 +14,325 @@ use ::core::iter::{IntoIterator, Iterator};
 use ::core::option::Option::{self, None, Some};
 use ::core::result::Result::{self, Err, Ok};
 use ::core::writeln;
+use ::std::io::{self, Write};
+use terminal::Color;
 
-impl CommandRegistry {
-    /// Print context-filtered help with a notice
-    /// supplied by the product host.
-    fn print_help(
-        &self,
-        profile: &str,
-        product: &str,
-        topic: Option<&str>,
-        include_hidden: bool,
-        context: &str,
-        notice: Option<&str>,
-    ) -> Result<(), RegistryError> {
-        use std::io;
-        if let Some(notice) = notice {
-            terminal::info(notice);
-        }
-        let mut output = io::stdout().lock();
-        match self.write_help(
-            &mut output,
-            profile,
-            product,
-            topic,
-            include_hidden,
-            context,
-        ) {
-            Err(RegistryError::OutputClosed) => Ok(()),
-            other => other,
+/// A help row with separately styled arguments.
+struct Row {
+    label: String,
+    arguments: String,
+    description: String,
+}
+
+impl Row {
+    fn new(label: &str, description: &str) -> Self {
+        Self {
+            label: label.to_string(),
+            arguments: String::new(),
+            description: description.to_string(),
         }
     }
 
-    /// Render generated help to the selected stream.
+    fn command(command: &CommandDescriptor) -> Self {
+        let mut row = Self::new(
+            command.name,
+            command.description,
+        );
+        // Alternative forms are detailed in command help.
+        row.arguments = if command
+            .usage
+            .is_some_and(|usage| usage.contains(" | "))
+        {
+            String::from("[ARGS]...")
+        } else {
+            command
+                .arguments
+                .iter()
+                .map(|(token, _)| *token)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        row
+    }
+
+    fn width(&self) -> usize {
+        self.label
+            .chars()
+            .count()
+            + if self
+                .arguments
+                .is_empty()
+            {
+                0
+            } else {
+                1 + self
+                    .arguments
+                    .chars()
+                    .count()
+            }
+    }
+
+    fn styled(&self) -> String {
+        let mut label =
+            terminal::paint(&self.label, Color::Cyan);
+        if !self
+            .arguments
+            .is_empty()
+        {
+            label.push(' ');
+            label.push_str(&self.arguments);
+        }
+        label
+    }
+}
+
+/// All sections share the same spacing and alignment.
+struct HelpWriter<'a> {
+    output: &'a mut dyn Write,
+    width: usize,
+}
+
+impl HelpWriter<'_> {
+    fn section(
+        &mut self,
+        title: &str,
+    ) -> io::Result<()> {
+        writeln!(
+            self.output,
+            "\n{}",
+            terminal::paint(title, Color::Accent)
+        )
+    }
+
+    fn lines(
+        &mut self,
+        text: &str,
+        indent: usize,
+    ) -> io::Result<()> {
+        for line in terminal::wrap(
+            text,
+            self.width
+                .saturating_sub(indent),
+        ) {
+            writeln!(
+                self.output,
+                "{}{line}",
+                " ".repeat(indent)
+            )?;
+        }
+        Ok(())
+    }
+
+    fn usage(&mut self, text: &str) -> io::Result<()> {
+        let lines = terminal::wrap(
+            text,
+            self.width
+                .saturating_sub(7),
+        );
+        if let Some(first) = lines.first() {
+            let (binary, rest) = first
+                .split_once(' ')
+                .unwrap_or((first.as_str(), ""));
+            writeln!(
+                self.output,
+                "{} {}{}",
+                terminal::paint("Usage:", Color::Cyan),
+                terminal::paint(binary, Color::Cyan),
+                if rest.is_empty() {
+                    String::new()
+                } else {
+                    alloc::format!(" {rest}")
+                }
+            )?;
+        }
+        for line in lines
+            .iter()
+            .skip(1)
+        {
+            writeln!(self.output, "       {line}")?;
+        }
+        Ok(())
+    }
+
+    fn rows(&mut self, rows: &[Row]) -> io::Result<()> {
+        let maximum = self
+            .width
+            .saturating_sub(20);
+        let column = rows
+            .iter()
+            .map(Row::width)
+            .max()
+            .unwrap_or(0)
+            .min(maximum);
+        for row in rows {
+            if row.width() > column {
+                writeln!(
+                    self.output,
+                    "  {}",
+                    row.styled()
+                )?;
+                self.lines(&row.description, 6)?;
+                continue;
+            }
+            let indent = column + 4;
+            let lines = terminal::wrap(
+                &row.description,
+                self.width
+                    .saturating_sub(indent),
+            );
+            writeln!(
+                self.output,
+                "  {}{}  {}",
+                row.styled(),
+                " ".repeat(column - row.width()),
+                lines
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or("")
+            )?;
+            for line in lines
+                .iter()
+                .skip(1)
+            {
+                writeln!(
+                    self.output,
+                    "{}{line}",
+                    " ".repeat(indent)
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn examples(
+        &mut self,
+        prefix: &str,
+        examples: &[&str],
+    ) -> io::Result<()> {
+        if examples.is_empty() {
+            return Ok(());
+        }
+        self.section("Examples:")?;
+        for example in examples {
+            let line = if example.is_empty() {
+                prefix.to_string()
+            } else {
+                alloc::format!("{prefix} {example}")
+            };
+            self.lines(&line, 2)?;
+        }
+        Ok(())
+    }
+
+    fn command(
+        &mut self,
+        product: &str,
+        command: &CommandDescriptor,
+        context: &str,
+    ) -> io::Result<()> {
+        self.lines(command.description, 0)?;
+        writeln!(self.output)?;
+        let prefix = alloc::format!(
+            "{product} {}",
+            command.name
+        );
+        let usage = command
+            .usage
+            .unwrap_or("");
+        let usage = if usage == product
+            || usage.starts_with(&alloc::format!(
+                "{product} "
+            )) {
+            usage.to_string()
+        } else if usage.is_empty() {
+            prefix.to_string()
+        } else {
+            alloc::format!("{prefix} {usage}")
+        };
+        self.usage(&usage)?;
+        if !context_matches(command.context, context) {
+            self.section("Availability:")?;
+            self.lines(
+                &alloc::format!(
+                    "Requires context: {}",
+                    command.context
+                ),
+                2,
+            )?;
+        }
+        if !command
+            .aliases
+            .is_empty()
+        {
+            self.section("Aliases:")?;
+            self.lines(
+                &command
+                    .aliases
+                    .join(", "),
+                2,
+            )?;
+        }
+        for (title, entries) in [
+            ("Arguments:", command.arguments),
+            ("Options:", command.options),
+        ] {
+            if entries.is_empty() {
+                continue;
+            }
+            self.section(title)?;
+            let rows = entries
+                .iter()
+                .map(|(token, description)| {
+                    Row::new(token, description)
+                })
+                .collect::<Vec<_>>();
+            self.rows(&rows)?;
+        }
+        if !command
+            .require_bin
+            .is_empty()
+        {
+            self.section("Required executables:")?;
+            self.lines(
+                &command
+                    .require_bin
+                    .join(", "),
+                2,
+            )?;
+        }
+        self.examples(&prefix, command.examples)
+    }
+}
+
+impl CommandRegistry {
+    /// Render help from the selected profile metadata.
     pub(crate) fn write_help(
         &self,
-        output: &mut dyn std::io::Write,
-        profile: &str,
-        product: &str,
+        output: &mut dyn Write,
+        profile: &Profile,
         topic: Option<&str>,
         include_hidden: bool,
         context: &str,
     ) -> Result<(), RegistryError> {
+        let mut writer = HelpWriter {
+            output,
+            width: terminal::columns(),
+        };
         if let Some(topic) = topic {
             if let Ok(command) =
-                self.resolve(profile, topic)
+                self.resolve(profile.id, topic)
             {
-                writeln!(
-                    output,
-                    "{}\n",
-                    command.description
-                )
-                .map_err(io_error)?;
-                let usage = command
-                    .usage
-                    .unwrap_or("");
-                if usage == product
-                    || usage.starts_with(
-                        &alloc::format!("{product} "),
+                return writer
+                    .command(
+                        profile.binary_name,
+                        command,
+                        context,
                     )
-                {
-                    writeln!(output, "Usage: {usage}")
-                        .map_err(io_error)?;
-                } else if usage.is_empty() {
-                    writeln!(
-                        output,
-                        "Usage: {product} {}",
-                        command.name
-                    )
-                    .map_err(io_error)?;
-                } else {
-                    writeln!(
-                        output,
-                        "Usage: {product} {} {usage}",
-                        command.name
-                    )
-                    .map_err(io_error)?;
-                }
-                if !context_matches(
-                    command.context,
-                    context,
-                ) {
-                    writeln!(output, "\nAvailability: not available in this context").map_err(io_error)?;
-                    writeln!(
-                        output,
-                        "Required context: {}",
-                        command.context
-                    )
-                    .map_err(io_error)?;
-                }
-                if !command
-                    .aliases
-                    .is_empty()
-                {
-                    writeln!(
-                        output,
-                        "\nAliases: {}",
-                        command
-                            .aliases
-                            .join(", ")
-                    )
-                    .map_err(io_error)?;
-                }
-                for (title, entries) in [
-                    ("Arguments", command.arguments),
-                    ("Options", command.options),
-                ] {
-                    if entries.is_empty() {
-                        continue;
-                    }
-                    writeln!(
-                        output,
-                        "\n{}",
-                        terminal::paint(
-                            &alloc::format!("{title}:"),
-                            terminal::Color::Accent
-                        )
-                    )
-                    .map_err(io_error)?;
-                    for (token, explanation) in entries
-                    {
-                        let suffix = if token
-                            .starts_with('<')
-                        {
-                            " (required)"
-                        } else if token.starts_with('[')
-                        {
-                            " (optional)"
-                        } else {
-                            ""
-                        };
-                        writeln!(output, "{}", terminal::help_entry(token, &alloc::format!("{explanation}{suffix}"), 14)).map_err(io_error)?;
-                    }
-                }
-                if !command
-                    .require_bin
-                    .is_empty()
-                {
-                    writeln!(
-                        output,
-                        "\nRequired executables:"
-                    )
-                    .map_err(io_error)?;
-                    for name in command.require_bin {
-                        writeln!(output, "  {name}")
-                            .map_err(io_error)?;
-                    }
-                }
-                if !command
-                    .examples
-                    .is_empty()
-                {
-                    writeln!(
-                        output,
-                        "\n{}",
-                        terminal::paint(
-                            "Examples:",
-                            terminal::Color::Accent
-                        )
-                    )
-                    .map_err(io_error)?;
-                    for args in command.examples {
-                        writeln!(
-                            output,
-                            "  {}",
-                            terminal::paint(&alloc::format!("{product} {} {args}", command.name), terminal::Color::Muted)
-                        )
-                        .map_err(io_error)?;
-                    }
-                }
-                return Ok(());
+                    .map_err(io_error);
             }
-            let children = self
+            let rows = self
                 .commands_in_context(
-                    profile,
+                    profile.id,
                     include_hidden,
                     context,
                 )
@@ -198,111 +344,104 @@ impl CommandRegistry {
                             "{topic} "
                         ))
                 })
+                .map(Row::command)
                 .collect::<Vec<_>>();
-            if children.is_empty() {
+            if rows.is_empty() {
                 return Err(
                     RegistryError::UnknownCommand(
                         topic.to_string(),
                     ),
                 );
             }
-            writeln!(output, "Commands: {topic}")
+            writer
+                .section(&alloc::format!(
+                    "Commands: {topic}"
+                ))
                 .map_err(io_error)?;
-            for command in children {
-                writeln!(
-                    output,
-                    "{}",
-                    terminal::command_entry(
-                        command.name,
-                        command.description
-                    )
-                )
-                .map_err(io_error)?;
-            }
-            return Ok(());
+            return writer
+                .rows(&rows)
+                .map_err(io_error);
         }
-        writeln!(output, "{}", terminal::paint(&alloc::format!("Usage: {product} <command> [args...]"), terminal::Color::Muted)).map_err(io_error)?;
+
+        writer
+            .usage(&alloc::format!(
+                "{} <COMMAND> [ARGS]...",
+                profile.binary_name
+            ))
+            .map_err(io_error)?;
         let commands = self.commands_in_context(
-            profile,
+            profile.id,
             include_hidden,
             context,
         );
         let mut groups = alloc::collections::BTreeMap::<
             String,
-            Vec<&CommandDescriptor>,
+            Vec<Row>,
         >::new();
         for command in commands {
             groups
                 .entry(command_group(command))
                 .or_default()
-                .push(command);
+                .push(Row::command(command));
         }
-        let width = groups
-            .values()
-            .flat_map(|list| list.iter())
-            .map(|command| {
-                command
-                    .name
-                    .chars()
-                    .count()
-            })
-            .max()
-            .unwrap_or(4)
-            .clamp(4, 20);
-        for (group, commands) in groups {
-            writeln!(
-                output,
-                "\n{}",
-                terminal::paint(
-                    &alloc::format!("{group}:"),
-                    terminal::Color::Accent
-                )
+        groups
+            .entry(String::from("Commands"))
+            .or_default()
+            .push(Row::new(
+                "help",
+                "Show help for a command",
+            ));
+        for (group, rows) in groups {
+            writer
+                .section(&alloc::format!("{group}:"))
+                .map_err(io_error)?;
+            writer
+                .rows(&rows)
+                .map_err(io_error)?;
+        }
+
+        writer
+            .section("Options:")
+            .map_err(io_error)?;
+        let mut options = Vec::new();
+        for (label, description) in [
+            ("-h, --help", "Print help"),
+            ("-i, --interactive", "Choose a command"),
+            ("--profile <name>", "Select a profile"),
+        ]
+        .iter()
+        .chain(
+            profile
+                .options
+                .iter(),
+        ) {
+            options.push(Row::new(label, description));
+        }
+        writer
+            .rows(&options)
+            .map_err(io_error)?;
+        writer
+            .examples(
+                profile.binary_name,
+                profile.examples,
             )
             .map_err(io_error)?;
-            for command in commands {
-                let description = if command
-                    .aliases
-                    .is_empty()
-                {
-                    command
-                        .description
-                        .to_string()
-                } else {
-                    alloc::format!(
-                        "{} (aliases: {})",
-                        command.description,
-                        command
-                            .aliases
-                            .join(", ")
-                    )
-                };
-                writeln!(
-                    output,
-                    "{}",
-                    terminal::help_entry(
-                        command.name,
-                        &description,
-                        width
-                    )
-                )
+        writeln!(writer.output).map_err(io_error)?;
+        writer.lines(
+            &alloc::format!(
+                "Run {} help <command> for details.",
+                profile.binary_name
+            ), 0,
+        ).map_err(io_error)?;
+        if let Some(footer) = profile.footer {
+            writer
+                .lines(footer, 0)
                 .map_err(io_error)?;
-            }
         }
-        writeln!(
-            output,
-            "\n{}",
-            terminal::command_entry(
-                "help",
-                "Show help for a command"
-            )
-        )
-        .map_err(io_error)?;
-        writeln!(output, "\nRun {product} help <command> for details.").map_err(io_error)?;
         Ok(())
     }
 
-    /// Print profile help with a notice supplied by the
-    /// product host.
+    /// Print the application header and generated help.
     pub(crate) fn print_profile_help(
         &self,
         profile: &Profile,
@@ -311,31 +450,40 @@ impl CommandRegistry {
         context: &str,
         notice: Option<&str>,
     ) -> Result<(), RegistryError> {
-        use std::io::{self, Write};
+        if let Some(notice) = notice {
+            terminal::info(notice);
+        }
+        let mut output = io::stdout().lock();
         if topic.is_none()
             && let Some(header) = profile.header
         {
             let header = header();
             if !header.is_empty() {
-                match writeln!(io::stdout().lock(), "{header}\n") {
-                        Ok(()) => {},
-                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
-                        Err(error) => return Err(io_error(error)),
+                match writeln!(output, "{header}\n") {
+                    Ok(()) => {}
+                    Err(error) => {
+                        return match io_error(error) {
+                            RegistryError::OutputClosed => Ok(()),
+                            other => Err(other),
+                        };
                     }
+                }
             }
         }
-        self.print_help(
-            profile.id,
-            profile.binary_name,
+        match self.write_help(
+            &mut output,
+            profile,
             topic,
             include_hidden,
             context,
-            notice,
-        )
+        ) {
+            Err(RegistryError::OutputClosed) => Ok(()),
+            other => other,
+        }
     }
 }
 
-/// Recover the descriptive group from its source path.
+/// Recover the descriptive group from its module path.
 fn command_group(
     command: &CommandDescriptor,
 ) -> String {
@@ -368,9 +516,9 @@ fn command_group(
         .join(" ")
 }
 
-/// Convert an I/O error to a console error.
-fn io_error(error: std::io::Error) -> RegistryError {
-    if error.kind() == std::io::ErrorKind::BrokenPipe {
+/// Convert an I/O error without losing pipe semantics.
+fn io_error(error: io::Error) -> RegistryError {
+    if error.kind() == io::ErrorKind::BrokenPipe {
         RegistryError::OutputClosed
     } else {
         RegistryError::Output(error.to_string())

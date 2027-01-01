@@ -100,6 +100,10 @@ fn renders_help_and_suggestions() {
     assert_eq!(code, 0);
     assert!(diagnostics.is_empty());
     assert!(help.contains("Math:"));
+    assert!(help.contains("Options:"));
+    assert!(help.contains("Examples:"));
+    assert!(help.contains("-h, --help"));
+    assert!(help.contains("demo add 2 3"));
     assert!(
         help.lines()
             .all(|line| line

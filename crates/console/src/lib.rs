@@ -15,6 +15,8 @@ extern crate cliclack;
 extern crate core;
 extern crate crossterm;
 extern crate feluqa_console_macros;
+#[cfg(feature = "graphics")]
+extern crate image;
 /// Registration backend used by the command macros.
 pub extern crate inventory;
 extern crate prompt_style;
@@ -61,3 +63,6 @@ pub use terminal::{
     interactive, output, paint, success, table,
     warning,
 };
+
+#[cfg(feature = "graphics")]
+pub use terminal::{ImageBanner, banner};

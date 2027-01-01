@@ -16,7 +16,7 @@ use feluqa::console::{
     Color, MakeConsole, Profile, paint,
 };
 use std::format;
-use std::option::Option::Some;
+use std::option::Option::{None, Some};
 use std::process::ExitCode;
 
 #[feluqa::console::profile::registry]
@@ -35,6 +35,9 @@ const PROFILES: &[Profile] = &[Profile {
             )
         )
     }),
+    options: &[],
+    examples: &["hello", "add 2 3", "prompts"],
+    footer: None,
     launch_aliases: &[],
 }];
 

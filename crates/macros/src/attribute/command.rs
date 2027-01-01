@@ -183,9 +183,18 @@ impl Metadata {
             if !usage
                 .as_ref()
                 .is_some_and(|usage: &String| {
-                    usage
+                    let words = usage
                         .split_whitespace()
-                        .any(|word| word == token)
+                        .collect::<Vec<_>>();
+                    let declaration = token
+                        .split_whitespace()
+                        .collect::<Vec<_>>();
+                    !declaration.is_empty()
+                        && words
+                            .windows(declaration.len())
+                            .any(|words| {
+                                words == declaration
+                            })
                 })
             {
                 return Err(syn::Error::new_spanned(
