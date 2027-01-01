@@ -195,6 +195,15 @@ fn disabled_options_are_not_selectable() {
         &data,
         b"(-) Desktop (coming soon)"
     ));
+    // Both hints are inside their input frames.
+    assert!(contains(
+        &data,
+        b"|  Choose a unique product name."
+    ));
+    assert!(contains(
+        &data,
+        b"|  Choose the product platform."
+    ));
     // Only the first two prompts share a rail.
     let rail = b"\x1b[?25h|\r\n\x1b[?25l";
     assert_eq!(

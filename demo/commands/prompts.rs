@@ -1,9 +1,8 @@
 //! Demonstrate the shared interactive components.
 
 use ::feluqa::console::{
-    CommandContext, CommandResult, Color,
-    blank_line, confirm, output, paint,
-    select_with_disabled, text,
+    Color, CommandContext, CommandResult, Confirm,
+    Select, TextInput, blank_line, input, output, paint,
 };
 use ::std::format;
 use ::std::option::Option::{None, Some};
@@ -16,25 +15,31 @@ use ::std::option::Option::{None, Some};
 fn prompts(
     _: &mut CommandContext<'_>,
 ) -> CommandResult {
-    let name = text(
-        "Product name",
-        Some("example"),
-        None,
-        true,
-    )?;
+    let name = input(TextInput {
+        label: "Product name",
+        placeholder: Some("example"),
+        default: None,
+        required: true,
+        hint: Some("Choose a unique product name."),
+    })?;
     let targets = ["Web", "CLI"];
-    let target = targets[select_with_disabled(
-        "Product target",
-        &targets,
-        &["Desktop (coming soon)"],
-        0,
-    )?];
+    let target = targets[input(Select {
+        label: "Product target",
+        options: &targets,
+        disabled: &["Desktop (coming soon)"],
+        default: 0,
+        hint: Some("Choose the product platform."),
+    })?];
     // Ordinary output closes the preceding sequence.
     blank_line();
     output(&paint(
         "Ready to create your product.",
         Color::Muted,
     ))?;
-    let accepted = confirm("Create product?", true)?;
+    let accepted = input(Confirm {
+        label: "Create product?",
+        default: true,
+        hint: None,
+    })?;
     output(&format!("{name}: {target}, {accepted}"))
 }

@@ -1,8 +1,12 @@
 //! Interactive components and prompt state.
 
 mod frame;
+pub(super) mod options;
 mod theme;
 use self::frame::Frame;
+use self::options::{
+    Confirm, MultiSelect, Select, TextInput,
+};
 use self::theme::PromptTheme;
 use crate::terminal::{Color, paint_error};
 use crate::{Error, cliclack};
@@ -44,7 +48,7 @@ pub(super) fn reset_sequence() {
 }
 
 /// Draw the first margin or a connecting rail.
-fn begin_prompt(disabled: &[&str]) {
+fn begin_prompt(disabled: &[&str], hint: Option<&str>) {
     let frame = Frame::current();
     if CONTINUING.swap(false, Ordering::Relaxed) {
         // Only now is the preceding frame a junction.
@@ -67,6 +71,7 @@ fn begin_prompt(disabled: &[&str]) {
     }
     cliclack::set_theme(PromptTheme {
         frame,
+        hint: hint.map(ToString::to_string),
         disabled: disabled
             .iter()
             .map(|value| value.to_string())
@@ -76,12 +81,16 @@ fn begin_prompt(disabled: &[&str]) {
 
 /// Ask for a value with default and validation.
 pub(crate) fn text(
-    label: &str,
-    placeholder: Option<&str>,
-    default: Option<&str>,
-    required: bool,
+    config: TextInput<'_>,
 ) -> Result<String, Error> {
-    begin_prompt(&[]);
+    let TextInput {
+        label,
+        placeholder,
+        default,
+        required,
+        hint,
+    } = config;
+    begin_prompt(&[], hint);
     let mut input =
         cliclack::input(label).required(required);
     if let Some(default) = default {
@@ -95,10 +104,14 @@ pub(crate) fn text(
 
 /// Ask a yes or no question using the same engine.
 pub(crate) fn confirm(
-    label: &str,
-    default: bool,
+    config: Confirm<'_>,
 ) -> Result<bool, Error> {
-    begin_prompt(&[]);
+    let Confirm {
+        label,
+        default,
+        hint,
+    } = config;
+    begin_prompt(&[], hint);
     answer(
         cliclack::confirm(label)
             .initial_value(default)
@@ -106,24 +119,18 @@ pub(crate) fn confirm(
     )
 }
 
-/// Navigate a single-choice list with arrow keys.
+/// Navigate enabled choices and display unavailable ones.
 pub(crate) fn select(
-    label: &str,
-    options: &[&str],
-    default: usize,
+    config: Select<'_>,
 ) -> Result<usize, Error> {
-    select_with_disabled(label, options, &[], default)
-}
-
-/// Display unavailable items without making them
-/// choices.
-pub(crate) fn select_with_disabled(
-    label: &str,
-    options: &[&str],
-    disabled: &[&str],
-    default: usize,
-) -> Result<usize, Error> {
-    begin_prompt(disabled);
+    let Select {
+        label,
+        options,
+        disabled,
+        default,
+        hint,
+    } = config;
+    begin_prompt(disabled, hint);
     // Disabled items are never registered as options.
     let mut prompt =
         cliclack::select(label).initial_value(default);
@@ -138,11 +145,15 @@ pub(crate) fn select_with_disabled(
 
 /// Navigate and toggle multiple choices.
 pub(crate) fn multiselect(
-    label: &str,
-    options: &[&str],
-    defaults: &[usize],
+    config: MultiSelect<'_>,
 ) -> Result<Vec<usize>, Error> {
-    begin_prompt(&[]);
+    let MultiSelect {
+        label,
+        options,
+        defaults,
+        hint,
+    } = config;
+    begin_prompt(&[], hint);
     let mut prompt = cliclack::multiselect(label)
         .initial_values(defaults.to_vec())
         .required(false);

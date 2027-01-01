@@ -18,6 +18,10 @@ use crate::std::vec::Vec;
 use crate::std::{
     eprint, eprintln, matches, println, writeln,
 };
+pub use prompt::options::{
+    Confirm, Input, MultiSelect, Select, TextInput,
+    input,
+};
 pub use timer::Timer;
 
 /// ANSI style used by Feluqa Console output.
@@ -443,11 +447,8 @@ pub fn callout(label: &str, content: &str) {
 
 /// Ask for a required or optional text value with a
 /// default.
-pub fn text(
-    label: &str,
-    placeholder: Option<&str>,
-    default: Option<&str>,
-    required: bool,
+pub(crate) fn text(
+    config: TextInput<'_>,
 ) -> Result<String, Error> {
     if !interactive() {
         return Err(Error::usage(
@@ -455,11 +456,19 @@ pub fn text(
         ));
     }
     if cursor_controls_enabled() {
-        return prompt::text(
-            label,
-            placeholder,
-            default,
-            required,
+        return prompt::text(config);
+    }
+    let TextInput {
+        label,
+        placeholder,
+        default,
+        required,
+        hint,
+    } = config;
+    if let Some(hint) = hint {
+        eprintln!(
+            "{}",
+            paint_error(hint, Color::Muted)
         );
     }
     let hint = placeholder.unwrap_or("");
@@ -511,23 +520,28 @@ pub fn text(
 }
 
 /// Ask a yes/no question.
-pub fn confirm(
-    label: &str,
-    default: bool,
+pub(crate) fn confirm(
+    config: Confirm<'_>,
 ) -> Result<bool, Error> {
     if cursor_controls_enabled() {
-        return prompt::confirm(label, default);
+        return prompt::confirm(config);
     }
+    let Confirm {
+        label,
+        default,
+        hint,
+    } = config;
     let marker = if default { "Y/n" } else { "y/N" };
-    let answer = text(
-        &crate::std::format!(
+    let answer = text(TextInput {
+        label: &crate::std::format!(
             "{label} [{}]",
             paint_error(marker, Color::Muted)
         ),
-        None,
-        None,
-        false,
-    )?;
+        placeholder: None,
+        default: None,
+        required: false,
+        hint,
+    })?;
     match answer
         .to_lowercase()
         .as_str()
@@ -542,29 +556,36 @@ pub fn confirm(
 
 /// Choose one option with arrow keys, or by number in a
 /// non-interactive terminal.
-pub fn select(
-    label: &str,
-    options: &[&str],
-    default: usize,
+pub(crate) fn select(
+    config: Select<'_>,
 ) -> Result<usize, Error> {
     if !interactive() {
         return Err(Error::usage(
             "Interactive terminal required.",
         ));
     }
-    if options.is_empty() {
+    if config
+        .options
+        .is_empty()
+        || config.default
+            >= config
+                .options
+                .len()
+    {
         return Err(Error::usage(
-            "select requires at least one option",
-        ));
-    }
-    if default >= options.len() {
-        return Err(Error::usage(
-            "default choice is outside the available range",
+            "Invalid choices or default selection",
         ));
     }
     if cursor_controls_enabled() {
-        return prompt::select(label, options, default);
+        return prompt::select(config);
     }
+    let Select {
+        label,
+        options,
+        disabled,
+        default,
+        hint,
+    } = config;
     eprintln!("{}", paint_error(label, Color::Accent));
     for (index, option) in options
         .iter()
@@ -578,12 +599,25 @@ pub fn select(
             )
         );
     }
-    let answer = text(
-        "Choice",
-        Some("enter a number"),
-        Some(&crate::std::format!("{}", default + 1)),
-        true,
-    )?;
+    for item in disabled {
+        eprintln!(
+            "{}",
+            paint_error(
+                &crate::std::format!("(-) {item}"),
+                Color::Muted,
+            )
+        );
+    }
+    let answer = text(TextInput {
+        label: "Choice",
+        placeholder: Some("enter a number"),
+        default: Some(&crate::std::format!(
+            "{}",
+            default + 1
+        )),
+        required: true,
+        hint,
+    })?;
     if answer == "q" {
         return Err(Error::cancelled("Cancelled"));
     }
@@ -602,51 +636,20 @@ pub fn select(
     Ok(selected - 1)
 }
 
-/// Select an enabled choice and show disabled rows.
-pub fn select_with_disabled(
-    label: &str,
-    options: &[&str],
-    disabled: &[&str],
-    default: usize,
-) -> Result<usize, Error> {
-    if !interactive()
-        || options.is_empty()
-        || default >= options.len()
-    {
-        return Err(Error::usage(
-            "Valid interactive choices required",
-        ));
-    }
-    if cursor_controls_enabled() {
-        return prompt::select_with_disabled(
-            label, options, disabled, default,
-        );
-    }
-    for item in disabled {
-        eprintln!(
-            "{}",
-            paint_error(
-                &crate::std::format!("(-) {item}"),
-                Color::Muted
-            )
-        );
-    }
-    select(label, options, default)
-}
-
 /// Choose any number of options with arrows and the
 /// space bar.
-pub fn multiselect(
-    label: &str,
-    options: &[&str],
-    defaults: &[usize],
+pub(crate) fn multiselect(
+    config: MultiSelect<'_>,
 ) -> Result<Vec<usize>, Error> {
     if !interactive() {
         return Err(Error::usage(
             "Interactive terminal required.",
         ));
     }
-    if options.is_empty() {
+    if config
+        .options
+        .is_empty()
+    {
         return Err(Error::usage(
             "multiselect requires at least one option",
         ));
@@ -656,15 +659,21 @@ pub fn multiselect(
             "multiselect requires an interactive terminal with cursor controls",
         ));
     }
-    if defaults
+    if config
+        .defaults
         .iter()
-        .any(|index| *index >= options.len())
+        .any(|index| {
+            *index
+                >= config
+                    .options
+                    .len()
+        })
     {
         return Err(Error::usage(
             "a default selection is outside the available range",
         ));
     }
-    prompt::multiselect(label, options, defaults)
+    prompt::multiselect(config)
 }
 
 /// Display a simple aligned table.

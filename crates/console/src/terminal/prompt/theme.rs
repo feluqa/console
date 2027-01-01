@@ -10,6 +10,7 @@ use ::std::cmp::Ord;
 use ::std::format;
 use ::std::io::{self, IsTerminal};
 use ::std::iter::Iterator;
+use ::std::option::Option;
 use ::std::string::{String, ToString};
 use ::std::vec::Vec;
 
@@ -17,6 +18,7 @@ use ::std::vec::Vec;
 pub(super) struct PromptTheme {
     pub(super) disabled: Vec<String>,
     pub(super) frame: Frame,
+    pub(super) hint: Option<String>,
 }
 
 /// Match Laravel's compact box size, adapting to width.
@@ -131,6 +133,24 @@ impl Theme for PromptTheme {
         } else {
             String::new()
         };
+        let hint = self
+            .hint
+            .as_deref()
+            .map(|hint| {
+                terminal::wrap(
+                    hint,
+                    width().saturating_sub(4),
+                )
+                .iter()
+                .map(|line| {
+                    self.row(&paint_error(
+                        line,
+                        Color::Muted,
+                    ))
+                })
+                .collect::<String>()
+            })
+            .unwrap_or_default();
         let bottom = paint_error(
             &format!(
                 "{}{}{}",
@@ -149,13 +169,13 @@ impl Theme for PromptTheme {
                 if !error.is_empty() =>
             {
                 format!(
-                    "{disabled}{bottom}\n{}  {}\n",
+                    "{disabled}{hint}{bottom}\n{}  {}\n",
                     self.frame
                         .rail,
                     paint_error(error, Color::Yellow)
                 )
             }
-            _ => format!("{disabled}{bottom}\n"),
+            _ => format!("{disabled}{hint}{bottom}\n"),
         }
     }
     fn format_scroll_indicator(

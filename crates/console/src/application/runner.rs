@@ -416,7 +416,13 @@ fn choose_command(
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>();
-    terminal::select(prompt, &options, 0)
+    terminal::input(terminal::Select {
+        label: prompt,
+        options: &options,
+        disabled: &[],
+        default: 0,
+        hint: None,
+    })
 }
 
 /// Extract the requested profile from process

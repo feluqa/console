@@ -55,9 +55,9 @@ pub use terminal::stepper::{Step, Stepper};
 pub use tooling::build;
 
 pub use terminal::{
-    Color, OutputStyle, blank_line, callout,
-    colors_enabled, columns, confirm, echo, error,
-    info, interactive, multiselect, output, paint,
-    select, select_with_disabled, success, table, text,
+    Color, Confirm, Input, MultiSelect, OutputStyle,
+    Select, TextInput, blank_line, callout,
+    colors_enabled, columns, echo, error, info, input,
+    interactive, output, paint, success, table,
     warning,
 };

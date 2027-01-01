@@ -89,12 +89,13 @@ impl<'a> CommandContext<'a> {
             terminal::warning(&alloc::format!(
                 "Missing {label}. Enter it now, or rerun the command with the value provided."
             ));
-            terminal::text(
+            terminal::input(terminal::TextInput {
                 label,
                 placeholder,
-                None,
-                true,
-            )
+                default: None,
+                required: true,
+                hint: None,
+            })
         } else {
             Err(Error::usage(usage))
         }
