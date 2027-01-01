@@ -3,7 +3,7 @@
 mod fields;
 mod frame;
 pub(super) mod options;
-mod session;
+pub(super) mod session;
 mod theme;
 use self::frame::Frame;
 use self::options::{

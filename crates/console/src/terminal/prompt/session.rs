@@ -20,7 +20,7 @@ use ::std::time::Duration;
 use cliclack::{Theme, ThemeState};
 
 /// A field transition after a keyboard event.
-pub(super) enum Action<T> {
+pub(in crate::terminal) enum Action<T> {
     Edit,
     Submit(T),
     Invalid(String),
@@ -96,24 +96,69 @@ fn redraw(
     output.flush()
 }
 
-/// Draw a complete prompt without splitting its state.
-fn frame<F: Field>(
-    field: &F,
-    theme: &PromptTheme,
-    label: &str,
-    state: &ThemeState,
-) -> String {
-    theme.format_header(state, label)
-        + &field.body(theme, state)
-        + &theme.format_footer(state)
+/// A complete interactive view, framed or unframed.
+pub(in crate::terminal) trait View {
+    type Answer;
+    fn render(
+        &mut self,
+        state: &ThemeState,
+    ) -> Result<String, Error>;
+    fn key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Action<Self::Answer>;
 }
 
-/// Read keys and resize events using the same loop.
+/// Adapt ordinary fields to the common interaction loop.
+struct Framed<'a, F> {
+    label: &'a str,
+    theme: &'a PromptTheme,
+    field: F,
+}
+
+impl<F: Field> View for Framed<'_, F> {
+    type Answer = F::Answer;
+
+    fn render(
+        &mut self,
+        state: &ThemeState,
+    ) -> Result<String, Error> {
+        Ok(self
+            .theme
+            .format_header(state, self.label)
+            + &self
+                .field
+                .body(self.theme, state)
+            + &self
+                .theme
+                .format_footer(state))
+    }
+
+    fn key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Action<Self::Answer> {
+        self.field
+            .key(key)
+    }
+}
+
 pub(super) fn run<F: Field>(
     label: &str,
     theme: &PromptTheme,
-    mut field: F,
+    field: F,
 ) -> Result<F::Answer, Error> {
+    interact(Framed {
+        label,
+        theme,
+        field,
+    })
+}
+
+/// Run any complete view using one responsive event loop.
+pub(in crate::terminal) fn interact<V: View>(
+    mut view: V,
+) -> Result<V::Answer, Error> {
     tty::enable_raw_mode().map_err(io_error)?;
     let _guard = RawMode;
     let mut output = io::stderr().lock();
@@ -124,8 +169,7 @@ pub(super) fn run<F: Field>(
     let mut state = ThemeState::Active;
     loop {
         let columns = terminal::columns();
-        let current =
-            frame(&field, theme, label, &state);
+        let current = view.render(&state)?;
         if columns != previous_width
             || current != previous
         {
@@ -162,9 +206,8 @@ pub(super) fn run<F: Field>(
                             ));
                 if cancelled {
                     state = ThemeState::Cancel;
-                    let current = frame(
-                        &field, theme, label, &state,
-                    );
+                    let current =
+                        view.render(&state)?;
                     redraw(
                         &mut output,
                         &previous,
@@ -176,7 +219,7 @@ pub(super) fn run<F: Field>(
                         "Cancelled",
                     ));
                 }
-                match field.key(key) {
+                match view.key(key) {
                     Action::Edit => {
                         state = ThemeState::Active
                     }
@@ -186,10 +229,8 @@ pub(super) fn run<F: Field>(
                     }
                     Action::Submit(answer) => {
                         state = ThemeState::Submit;
-                        let current = frame(
-                            &field, theme, label,
-                            &state,
-                        );
+                        let current =
+                            view.render(&state)?;
                         redraw(
                             &mut output,
                             &previous,

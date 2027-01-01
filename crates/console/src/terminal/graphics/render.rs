@@ -3,6 +3,7 @@
 use super::geometry::{CellSize, rows_for};
 use crate::{Error, terminal};
 use ::image::imageops::FilterType;
+use ::std::clone::Clone;
 use ::std::cmp::Ord;
 use ::std::convert::{From, Into};
 use ::std::format;
@@ -13,6 +14,7 @@ use ::std::string::{String, ToString};
 use ::std::vec::Vec;
 
 /// An image supplied by path or embedded bytes.
+#[derive(Clone, Copy)]
 pub enum ImageSource<'a> {
     /// A path relative to the current directory.
     Path(&'a str),

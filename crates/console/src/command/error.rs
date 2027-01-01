@@ -88,7 +88,7 @@ impl Error {
         self
     }
     /// Render the diagnosis once and choose its status.
-    pub(crate) fn finish(&self) -> ExitCode {
+    pub fn finish(&self) -> ExitCode {
         let (mark, color, code) = match self.kind {
             Kind::Failure => ("[X]", Color::Red, 1),
             Kind::Usage => ("[X]", Color::Red, 2),

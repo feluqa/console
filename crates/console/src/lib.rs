@@ -69,5 +69,5 @@ pub use terminal::{
 #[cfg(feature = "graphics")]
 pub use terminal::{
     ImageBanner, ImageSource, TerminalImage, banner,
-    image,
+    banner_select, image,
 };

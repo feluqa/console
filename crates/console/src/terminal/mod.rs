@@ -6,7 +6,7 @@ mod graphics;
 #[cfg(feature = "graphics")]
 pub use graphics::{
     ImageBanner, ImageSource, TerminalImage, banner,
-    image,
+    banner_select, image,
 };
 mod prompt;
 pub mod stepper;
