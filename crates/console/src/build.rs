@@ -343,6 +343,32 @@ fn module_name(profile: &str, path: &Path) -> String {
             );
         }
     }
+    if path
+        .components()
+        .count()
+        > 1
+    {
+        if let Some(first) = path
+            .components()
+            .next()
+        {
+            name.push_str("__group_");
+            for character in first
+                .as_os_str()
+                .to_string_lossy()
+                .chars()
+            {
+                name.push(
+                    if character.is_ascii_alphanumeric()
+                    {
+                        character.to_ascii_lowercase()
+                    } else {
+                        '_'
+                    },
+                );
+            }
+        }
+    }
     name
 }
 

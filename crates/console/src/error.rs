@@ -97,26 +97,33 @@ impl Error {
             }
         };
         if !self
+            .path
+            .is_empty()
+        {
+            eprintln!();
+        }
+        if !self
             .message
             .is_empty()
         {
-            eprintln!(
-                "{}  {}",
-                terminal::paint_error(mark, color),
-                self.message
+            terminal::diagnostic(
+                mark,
+                color,
+                &self.message,
             );
             if !self
                 .path
                 .is_empty()
             {
-                eprintln!(
-                    "     at: {}",
-                    self.path
-                        .join(" > ")
+                terminal::detail(
+                    "at",
+                    &self
+                        .path
+                        .join(" > "),
                 );
             }
             if let Some(hint) = &self.hint {
-                eprintln!("     hint: {hint}");
+                terminal::detail("hint", hint);
             }
         }
         if let Some(summary) = &self.summary {

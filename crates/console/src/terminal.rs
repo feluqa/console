@@ -5,9 +5,7 @@ use crate::std::clone::Clone;
 use crate::std::cmp::Ord;
 use crate::std::convert::From;
 use crate::std::io::{self, IsTerminal, Write};
-use crate::std::iter::{
-    Extend, IntoIterator, Iterator,
-};
+use crate::std::iter::{IntoIterator, Iterator};
 use crate::std::ops::Drop;
 use crate::std::option::Option;
 use crate::std::option::Option::{None, Some};
@@ -16,8 +14,8 @@ use crate::std::result::Result::{Err, Ok};
 use crate::std::string::{String, ToString};
 use crate::std::vec::Vec;
 use crate::std::{
-    eprint, eprintln, matches, print, println, vec,
-    write, writeln,
+    eprint, eprintln, matches, println, vec, write,
+    writeln,
 };
 
 /// ANSI style used by Feluqa Console output.
@@ -103,7 +101,8 @@ pub fn colors_enabled() -> bool {
 fn colors(terminal: bool) -> bool {
     terminal
         && !ci()
-        && crate::std::env::var_os("NO_COLOR").is_none()
+        && !crate::std::env::var_os("NO_COLOR")
+            .is_some_and(|value| !value.is_empty())
         && crate::std::env::var("CLICOLOR")
             .map(|value| value != "0")
             .unwrap_or(true)
@@ -152,6 +151,48 @@ fn paint_stream(
     )
 }
 
+/// Write a labeled diagnostic with a hanging indent.
+pub(crate) fn diagnostic(
+    mark: &str,
+    color: Color,
+    message: &str,
+) {
+    let label = paint_error(mark, color);
+    let mut lines =
+        wrap(message, columns().saturating_sub(5))
+            .into_iter();
+    eprintln!(
+        "{}{}{}",
+        label,
+        " ".repeat(5usize.saturating_sub(mark.len())),
+        lines
+            .next()
+            .unwrap_or_default()
+    );
+    for line in lines {
+        eprintln!("     {line}");
+    }
+}
+
+/// Write a wrapped diagnostic detail.
+pub(crate) fn detail(label: &str, message: &str) {
+    let prefix = crate::std::format!("     {label}: ");
+    let mut lines = wrap(
+        message,
+        columns().saturating_sub(prefix.len()),
+    )
+    .into_iter();
+    eprintln!(
+        "{prefix}{}",
+        lines
+            .next()
+            .unwrap_or_default()
+    );
+    for line in lines {
+        eprintln!("{}{line}", " ".repeat(prefix.len()));
+    }
+}
+
 /// Format a diagnostic with an ASCII status mark.
 pub fn status_block(
     message: &str,
@@ -169,9 +210,9 @@ pub fn status_block(
     let width = columns().saturating_sub(5);
     let lines = wrap(message, width);
     let mut text = crate::std::format!(
-        "{}{}  ",
+        "{}{}",
         badge(label, style),
-        " ".repeat(3usize.saturating_sub(label.len()))
+        " ".repeat(5usize.saturating_sub(label.len()))
     );
     for (index, line) in lines
         .iter()
@@ -258,51 +299,60 @@ pub fn command_entry(
     name: &str,
     description: &str,
 ) -> String {
-    // Keep the same breathing room on the right that
-    // the two-space indent creates on the left.
-    let width = columns().saturating_sub(2);
+    help_entry(name, description, 14)
+}
+
+/// Align help labels without truncating command names.
+pub(crate) fn help_entry(
+    name: &str,
+    description: &str,
+    label_width: usize,
+) -> String {
+    let width = columns();
     let name_width = name
         .chars()
-        .count()
-        + 2;
-    let description_width = description
-        .chars()
         .count();
-    let dots = width.saturating_sub(
-        name_width + description_width + 2,
-    );
-    if dots >= 3 {
-        return crate::std::format!(
-            "  {} {} {}",
-            paint(name, Color::Cyan),
-            paint(&".".repeat(dots), Color::Muted),
-            paint(description, Color::Muted)
+    if name_width <= label_width
+        && width >= label_width + 20
+    {
+        let indent = label_width + 4;
+        let words = wrap(
+            description,
+            width.saturating_sub(indent),
         );
+        let mut out = crate::std::format!(
+            "  {}{}  {}",
+            paint(name, Color::Cyan),
+            " ".repeat(label_width - name_width),
+            words
+                .first()
+                .map(String::as_str)
+                .unwrap_or("")
+        );
+        for line in words
+            .iter()
+            .skip(1)
+        {
+            out.push_str(&crate::std::format!(
+                "\n{}{}",
+                " ".repeat(indent)
+            ));
+        }
+        return out;
     }
-
-    let wrapped = wrap(
-        description,
-        width
-            .saturating_sub(6)
-            .max(10),
-    );
-    let mut lines =
-        Vec::with_capacity(wrapped.len() + 1);
-    lines.push(crate::std::format!(
+    let words =
+        wrap(description, width.saturating_sub(6));
+    let mut out = crate::std::format!(
         "  {}",
         paint(name, Color::Cyan)
-    ));
-    lines.extend(
-        wrapped
-            .into_iter()
-            .map(|line| {
-                crate::std::format!(
-                    "      {}",
-                    paint(&line, Color::Muted)
-                )
-            }),
     );
-    lines.join("\n")
+    for line in words {
+        out.push_str(&crate::std::format!(
+            "\n      {}",
+            paint(&line, Color::Muted)
+        ));
+    }
+    out
 }
 
 /// Current terminal width, honoring the conventional
@@ -1013,20 +1063,105 @@ impl Drop for SignalGuard {
 
 /// Display a simple aligned table.
 pub fn table(headers: &[&str], rows: &[Vec<String>]) {
-    let heading = headers.join("  |  ");
-    println!("{}", paint(&heading, Color::Accent));
-    println!(
-        "{}",
-        paint(
-            &"-".repeat(
-                heading
-                    .chars()
-                    .count()
-            ),
-            Color::Muted
-        )
-    );
+    if headers.is_empty() || rows.is_empty() {
+        info("No results.");
+        return;
+    }
+    let count = headers.len();
+    let mut widths = headers
+        .iter()
+        .map(|header| {
+            header
+                .chars()
+                .count()
+        })
+        .collect::<Vec<_>>();
     for row in rows {
-        println!("{}", row.join("  |  "));
+        for (index, width) in widths
+            .iter_mut()
+            .enumerate()
+            .take(count.saturating_sub(1))
+        {
+            if let Some(value) = row.get(index) {
+                *width = (*width).max(
+                    value
+                        .chars()
+                        .count(),
+                );
+            }
+        }
+    }
+    let fixed = widths
+        .iter()
+        .take(count - 1)
+        .sum::<usize>()
+        + 2 * (count - 1);
+    let available = columns().saturating_sub(fixed);
+    if available < widths[count - 1].max(10) {
+        for (index, row) in rows
+            .iter()
+            .enumerate()
+        {
+            if index != 0 {
+                let _ = output("");
+            }
+            for (field, value) in headers
+                .iter()
+                .zip(row.iter())
+            {
+                let _ = output(&crate::std::format!(
+                    "{field}: {value}"
+                ));
+            }
+        }
+        return;
+    }
+    widths[count - 1] = available;
+    let header = headers
+        .iter()
+        .map(|v| String::from(*v))
+        .collect::<Vec<_>>();
+    for row in crate::core::iter::once(&header)
+        .chain(rows.iter())
+    {
+        let mut line = String::new();
+        for (index, width) in widths
+            .iter()
+            .enumerate()
+            .take(count - 1)
+        {
+            let value = row
+                .get(index)
+                .map(String::as_str)
+                .unwrap_or("");
+            line.push_str(value);
+            line.push_str(
+                &" ".repeat(
+                    width.saturating_sub(
+                        value
+                            .chars()
+                            .count(),
+                    ) + 2,
+                ),
+            );
+        }
+        let last = row
+            .get(count - 1)
+            .map(String::as_str)
+            .unwrap_or("");
+        let mut wrapped =
+            wrap(last, available).into_iter();
+        line.push_str(
+            &wrapped
+                .next()
+                .unwrap_or_default(),
+        );
+        let _ = output(&line);
+        for continuation in wrapped {
+            let _ = output(&crate::std::format!(
+                "{}{continuation}",
+                " ".repeat(fixed)
+            ));
+        }
     }
 }

@@ -771,8 +771,15 @@ impl CommandRegistry {
                     if entries.is_empty() {
                         continue;
                     }
-                    writeln!(output, "\n{title}:")
-                        .map_err(io_error)?;
+                    writeln!(
+                        output,
+                        "\n{}",
+                        terminal::paint(
+                            &alloc::format!("{title}:"),
+                            terminal::Color::Accent
+                        )
+                    )
+                    .map_err(io_error)?;
                     for (token, explanation) in entries
                     {
                         let suffix = if token
@@ -785,20 +792,27 @@ impl CommandRegistry {
                         } else {
                             ""
                         };
-                        writeln!(output, "  {token}  {explanation}{suffix}").map_err(io_error)?;
+                        writeln!(output, "{}", terminal::help_entry(token, &alloc::format!("{explanation}{suffix}"), 14)).map_err(io_error)?;
                     }
                 }
                 if !command
                     .examples
                     .is_empty()
                 {
-                    writeln!(output, "\nExamples:")
-                        .map_err(io_error)?;
+                    writeln!(
+                        output,
+                        "\n{}",
+                        terminal::paint(
+                            "Examples:",
+                            terminal::Color::Accent
+                        )
+                    )
+                    .map_err(io_error)?;
                     for args in command.examples {
                         writeln!(
                             output,
-                            "  {product} {} {args}",
-                            command.name
+                            "  {}",
+                            terminal::paint(&alloc::format!("{product} {} {args}", command.name), terminal::Color::Muted)
                         )
                         .map_err(io_error)?;
                     }
@@ -842,37 +856,73 @@ impl CommandRegistry {
             }
             return Ok(());
         }
-        writeln!(output, "Usage: {product} <command> [args...]\n\nCommands:").map_err(io_error)?;
-        for command in self.commands_in_context(
+        writeln!(output, "{}", terminal::paint(&alloc::format!("Usage: {product} <command> [args...]"), terminal::Color::Muted)).map_err(io_error)?;
+        let commands = self.commands_in_context(
             profile,
             include_hidden,
             context,
-        ) {
-            let description = if command
-                .aliases
-                .is_empty()
-            {
+        );
+        let mut groups = alloc::collections::BTreeMap::<
+            String,
+            Vec<&CommandDescriptor>,
+        >::new();
+        for command in commands {
+            groups
+                .entry(command_group(command))
+                .or_default()
+                .push(command);
+        }
+        let width = groups
+            .values()
+            .flat_map(|list| list.iter())
+            .map(|command| {
                 command
-                    .description
-                    .to_string()
-            } else {
-                alloc::format!(
-                    "{} (aliases: {})",
-                    command.description,
-                    command
-                        .aliases
-                        .join(", ")
-                )
-            };
+                    .name
+                    .chars()
+                    .count()
+            })
+            .max()
+            .unwrap_or(4)
+            .max(4)
+            .min(20);
+        for (group, commands) in groups {
             writeln!(
                 output,
-                "{}",
-                terminal::command_entry(
-                    command.name,
-                    &description
+                "\n{}",
+                terminal::paint(
+                    &alloc::format!("{group}:"),
+                    terminal::Color::Accent
                 )
             )
             .map_err(io_error)?;
+            for command in commands {
+                let description = if command
+                    .aliases
+                    .is_empty()
+                {
+                    command
+                        .description
+                        .to_string()
+                } else {
+                    alloc::format!(
+                        "{} (aliases: {})",
+                        command.description,
+                        command
+                            .aliases
+                            .join(", ")
+                    )
+                };
+                writeln!(
+                    output,
+                    "{}",
+                    terminal::help_entry(
+                        command.name,
+                        &description,
+                        width
+                    )
+                )
+                .map_err(io_error)?;
+            }
         }
         writeln!(
             output,
@@ -1034,6 +1084,39 @@ fn edit_distance(left: &str, right: &str) -> usize {
         }
     }
     row[right.len()]
+}
+
+/// Recover the descriptive group from its source path.
+fn command_group(
+    command: &CommandDescriptor,
+) -> String {
+    let group = command
+        .module_path
+        .split("::")
+        .find_map(|module| {
+            module
+                .rsplit_once("__group_")
+                .map(|(_, name)| name)
+        });
+    let Some(group) = group else {
+        return String::from("Commands");
+    };
+    group
+        .split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => alloc::format!(
+                    "{}{}",
+                    first.to_ascii_uppercase(),
+                    chars.as_str()
+                ),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Determine whether a command belongs to the profile.
@@ -1715,12 +1798,31 @@ fn run_in_context_with_notice(
             }
         }
     };
+    let forwarded: Vec<String> =
+        if let Some(separator) = parsed
+            .arguments
+            .iter()
+            .position(|word| word == "--")
+        {
+            parsed.arguments[..separator]
+                .iter()
+                .chain(
+                    parsed.arguments[separator + 1..]
+                        .iter(),
+                )
+                .cloned()
+                .collect()
+        } else {
+            parsed
+                .arguments
+                .to_vec()
+        };
     let mut context =
         CommandContext::new_in_context_with_notice(
             profile.id,
             command_context,
             notice,
-            parsed.arguments,
+            &forwarded,
             host,
         );
     (parsed

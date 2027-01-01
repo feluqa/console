@@ -125,13 +125,19 @@ impl Stepper {
                     ("[X]", Color::Red)
                 };
                 eprintln!(
-                    "{indent}{} {}/{} {label}{elapsed}",
+                    "{indent}{}{}{}/{} {label}{elapsed}",
                     paint_error(mark, color),
+                    " ".repeat(
+                        5usize
+                            .saturating_sub(mark.len())
+                    ),
                     self.current,
                     self.total
                 );
                 let error = error.enclosing(label);
-                let error = if self.depth == 0 {
+                let error = if self.depth == 0
+                    && self.total >= 2
+                {
                     let failed = if error.kind()
                         == Kind::Cancelled
                     {
@@ -206,9 +212,13 @@ impl Step {
         let outcome = (|| {
             let mut steps =
                 Stepper::at(total, self.depth)?;
-            let result = operation(&mut steps);
-            steps.finish()?;
-            result
+            match operation(&mut steps) {
+                Ok(value) => {
+                    steps.finish()?;
+                    Ok(value)
+                }
+                Err(error) => Err(error),
+            }
         })();
         if let Err(error) = &outcome {
             self.failure = Some(error.clone());
