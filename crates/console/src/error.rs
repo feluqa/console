@@ -93,7 +93,7 @@ impl Error {
             Kind::Failure => ("[X]", Color::Red, 1),
             Kind::Usage => ("[X]", Color::Red, 2),
             Kind::Cancelled => {
-                ("[--]", Color::Yellow, 130)
+                ("[--]", Color::Red, 130)
             }
         };
         if !self

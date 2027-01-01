@@ -22,7 +22,9 @@ use ::std::string::{String, ToString};
 use ::std::vec::Vec;
 
 /// Theme limited to printable ASCII frame characters.
-struct AsciiTheme;
+struct AsciiTheme {
+    disabled: Vec<String>,
+}
 
 /// Match Laravel's compact box size, adapting to width.
 fn width() -> usize {
@@ -105,6 +107,22 @@ impl Theme for AsciiTheme {
         state: &ThemeState,
         _message: &str,
     ) -> String {
+        let disabled = if ::std::matches!(
+            state,
+            ThemeState::Active | ThemeState::Error(_)
+        ) {
+            self.disabled
+                .iter()
+                .map(|label| {
+                    row(&paint_error(
+                        &format!("  (-) {label}"),
+                        Color::Muted,
+                    ))
+                })
+                .collect::<String>()
+        } else {
+            String::new()
+        };
         let bottom = paint_error(
             &format!(
                 "+{}+",
@@ -117,15 +135,11 @@ impl Theme for AsciiTheme {
                 if !error.is_empty() =>
             {
                 format!(
-                    "{bottom}\n|  {}\n",
+                    "{disabled}{bottom}\n|  {}\n",
                     paint_error(error, Color::Yellow)
                 )
             }
-            ThemeState::Cancel => format!(
-                "{bottom}\n|  {}\n",
-                paint_error("Cancelled.", Color::Red)
-            ),
-            _ => format!("{bottom}\n"),
+            _ => format!("{disabled}{bottom}\n"),
         }
     }
     fn format_scroll_indicator(
@@ -322,6 +336,7 @@ fn answer<T>(value: io::Result<T>) -> Result<T, Error> {
             if error.kind()
                 == io::ErrorKind::Interrupted =>
         {
+            // Console owns the sole cancellation diagnostic.
             Err(Error::cancelled("Cancelled"))
         }
         Err(error) => {
@@ -330,14 +345,22 @@ fn answer<T>(value: io::Result<T>) -> Result<T, Error> {
     }
 }
 
-/// Ask for a value with default and required validation.
+/// Separate successive prompts from preceding output.
+fn begin_prompt() {
+    ::std::eprintln!();
+    cliclack::set_theme(AsciiTheme {
+        disabled: Vec::new(),
+    });
+}
+
+/// Ask for a value with default and validation.
 pub(crate) fn text(
     label: &str,
     placeholder: Option<&str>,
     default: Option<&str>,
     required: bool,
 ) -> Result<String, Error> {
-    cliclack::set_theme(AsciiTheme);
+    begin_prompt();
     let mut input =
         cliclack::input(label).required(required);
     if let Some(default) = default {
@@ -354,7 +377,7 @@ pub(crate) fn confirm(
     label: &str,
     default: bool,
 ) -> Result<bool, Error> {
-    cliclack::set_theme(AsciiTheme);
+    begin_prompt();
     answer(
         cliclack::confirm(label)
             .initial_value(default)
@@ -368,7 +391,33 @@ pub(crate) fn select(
     options: &[&str],
     default: usize,
 ) -> Result<usize, Error> {
-    cliclack::set_theme(AsciiTheme);
+    begin_prompt();
+    let mut prompt =
+        cliclack::select(label).initial_value(default);
+    for (index, option) in options
+        .iter()
+        .enumerate()
+    {
+        prompt = prompt.item(index, *option, "");
+    }
+    answer(prompt.interact())
+}
+
+/// Display unavailable items without making them choices.
+pub(crate) fn select_with_disabled(
+    label: &str,
+    options: &[&str],
+    disabled: &[&str],
+    default: usize,
+) -> Result<usize, Error> {
+    ::std::eprintln!();
+    cliclack::set_theme(AsciiTheme {
+        disabled: disabled
+            .iter()
+            .map(|value| value.to_string())
+            .collect(),
+    });
+    // Disabled items are never registered as options.
     let mut prompt =
         cliclack::select(label).initial_value(default);
     for (index, option) in options
@@ -386,7 +435,7 @@ pub(crate) fn multiselect(
     options: &[&str],
     defaults: &[usize],
 ) -> Result<Vec<usize>, Error> {
-    cliclack::set_theme(AsciiTheme);
+    begin_prompt();
     let mut prompt = cliclack::multiselect(label)
         .initial_values(defaults.to_vec())
         .required(false);

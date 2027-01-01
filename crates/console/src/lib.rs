@@ -66,7 +66,9 @@ pub use terminal::{
     text, warning,
 };
 /// Interactive single and multiple selection prompts.
-pub use terminal::{multiselect, select};
+pub use terminal::{
+    multiselect, select, select_with_disabled,
+};
 
 /// Monotonic elapsed-time measurement for CLI tasks and
 /// request instrumentation.

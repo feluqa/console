@@ -626,6 +626,38 @@ pub fn select(
     Ok(selected - 1)
 }
 
+/// Select an enabled choice and show disabled rows.
+pub fn select_with_disabled(
+    label: &str,
+    options: &[&str],
+    disabled: &[&str],
+    default: usize,
+) -> Result<usize, Error> {
+    if !interactive()
+        || options.is_empty()
+        || default >= options.len()
+    {
+        return Err(Error::usage(
+            "Valid interactive choices required",
+        ));
+    }
+    if cursor_controls_enabled() {
+        return crate::prompt::select_with_disabled(
+            label, options, disabled, default,
+        );
+    }
+    for item in disabled {
+        eprintln!(
+            "{}",
+            paint_error(
+                &crate::std::format!("(-) {item}"),
+                Color::Muted
+            )
+        );
+    }
+    select(label, options, default)
+}
+
 /// Choose any number of options with arrows and the
 /// space bar.
 pub fn multiselect(

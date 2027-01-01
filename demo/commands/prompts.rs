@@ -1,8 +1,8 @@
 //! Demonstrate the shared interactive components.
 
 use ::feluqa::console::{
-    confirm, output, select, text, CommandContext,
-    CommandResult,
+    confirm, output, select_with_disabled, text,
+    CommandContext, CommandResult,
 };
 use ::std::format;
 use ::std::option::Option::{None, Some};
@@ -21,9 +21,13 @@ fn prompts(
         None,
         true,
     )?;
-    let targets = ["Web", "CLI", "Desktop"];
-    let target =
-        targets[select("Product target", &targets, 0)?];
+    let targets = ["Web", "CLI"];
+    let target = targets[select_with_disabled(
+        "Product target",
+        &targets,
+        &["Desktop (coming soon)"],
+        0,
+    )?];
     let accepted = confirm("Create product?", true)?;
     output(&format!("{name}: {target}, {accepted}"))
 }
