@@ -10,7 +10,10 @@ use ::std::result::Result::{Err, Ok};
     name = "steps",
     description = "Show nested progress reporting",
     usage = "[--fail] [--cancel]",
-    options = [("[--fail]", "Demonstrate failure"), ("[--cancel]", "Demonstrate cancellation")]
+    options = [
+        ("[--fail]", "Demonstrate failure"),
+        ("[--cancel]", "Demonstrate cancellation")
+    ]
 )]
 /// Run a harmless, deterministic example workflow.
 fn steps(
@@ -28,10 +31,21 @@ fn steps(
     steps.step("Prepare", |step| {
         step.info("Checking local requirements");
         step.nested(2, |nested| {
-            nested.step("Check configuration", |_| Ok(()))?;
+            nested.step("Check configuration", |_| {
+                Ok(())
+            })?;
             nested.step("Check environment", |_| {
-                if fail { return Err(Error::failure("Required tool was not found").hint("Install the required tool and retry.")); }
-                if cancel { return Err(Error::cancelled("Cancelled")); }
+                if fail {
+                    let error = Error::failure(
+                        "Required tool was not found",
+                    );
+                    return Err(error.hint(
+                        "Install the required tool and retry.",
+                    ));
+                }
+                if cancel {
+                    return Err(Error::cancelled("Cancelled"));
+                }
                 Ok(())
             })?;
             Ok(())

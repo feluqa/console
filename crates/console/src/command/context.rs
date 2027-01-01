@@ -116,7 +116,8 @@ impl<'a> CommandContext<'a> {
             )))
     }
 
-    /// Run a declared binary with a quoted command string.
+    /// Run a declared binary with a quoted command
+    /// string.
     /// No shell, expansion or pipeline is involved.
     /// Use `run_binary` for dynamic arguments.
     pub fn run_command(
@@ -135,7 +136,8 @@ impl<'a> CommandContext<'a> {
         self.run_binary(binary, arguments)
     }
 
-    /// Execute a declared binary with separate arguments.
+    /// Execute a declared binary with separate
+    /// arguments.
     /// Preserve child streams and report a failed exit.
     pub fn run_binary<
         S: core::convert::AsRef<std::ffi::OsStr>,

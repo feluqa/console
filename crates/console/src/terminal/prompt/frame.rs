@@ -9,12 +9,14 @@ pub(super) struct Frame {
     pub(super) rail: &'static str,
     pub(super) rule: &'static str,
     pub(super) top_right: &'static str,
+    pub(super) junction: &'static str,
     pub(super) bottom_left: &'static str,
     pub(super) bottom_right: &'static str,
 }
 
 impl Frame {
-    /// Smooth borders for supported interactive terminals.
+    /// Smooth borders for supported interactive
+    /// terminals.
     pub(super) fn current() -> Self {
         let locale = env::var("LC_ALL")
             .ok()
@@ -44,7 +46,8 @@ impl Frame {
                 rail: "\u{2502}",
                 rule: "\u{2500}",
                 top_right: "\u{256e}",
-                bottom_left: "\u{251c}",
+                junction: "\u{251c}",
+                bottom_left: "\u{2570}",
                 bottom_right: "\u{256f}",
             }
         } else {
@@ -52,6 +55,7 @@ impl Frame {
                 rail: "|",
                 rule: "-",
                 top_right: "+",
+                junction: "+",
                 bottom_left: "+",
                 bottom_right: "+",
             }

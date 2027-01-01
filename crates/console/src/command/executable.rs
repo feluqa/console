@@ -1,4 +1,5 @@
-//! Resolve external executables without invoking a shell.
+//! Resolve external executables without invoking a
+//! shell.
 
 use crate::Error;
 use ::std::env;
@@ -52,7 +53,8 @@ fn executable(path: &Path) -> bool {
     }
 }
 
-/// Resolve a native candidate without changing its name.
+/// Resolve a native candidate without changing its
+/// name.
 fn candidate(path: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     if path
@@ -82,7 +84,8 @@ fn candidate(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Validate only the tools declared by the selected command.
+/// Validate only the tools declared by the selected
+/// command.
 pub(crate) fn check(
     command: &str,
     names: &'static [&'static str],

@@ -15,14 +15,16 @@ use ::std::time::{Duration, Instant};
 use ::std::vec::Vec;
 use ::std::{assert, assert_eq, env, thread};
 
-/// Match visible bytes without depending on ANSI styling.
+/// Match visible bytes without depending on ANSI
+/// styling.
 fn contains(bytes: &[u8], text: &[u8]) -> bool {
     bytes
         .windows(text.len())
         .any(|window| window == text)
 }
 
-/// Wait for a real prompt before sending navigation keys.
+/// Wait for a real prompt before sending navigation
+/// keys.
 fn wait_for(
     receiver: &Receiver<Vec<u8>>,
     transcript: &mut Vec<u8>,
@@ -48,8 +50,10 @@ fn wait_for(
 
 /// Send keystrokes using the system PTY test harness.
 fn exercise(cancel: bool, unicode: bool) -> Vec<u8> {
-    // `script` only provides the test's controlling TTY.
-    // The actual interactive program is the Rust binary.
+    // `script` only provides the test's controlling
+    // TTY.
+    // The actual interactive program is the Rust
+    // binary.
     let mut command = Command::new("script");
     if unicode {
         command.env_remove("NO_COLOR");
@@ -232,7 +236,7 @@ fn cancellation_is_rendered_once() {
 fn rounded_frames_share_the_connecting_rail() {
     let data = exercise(false, true);
     let rail =
-        "\x1b[?25h\u{2502}\r\n\x1b[?25l".as_bytes();
+        "\x1b[1B\r\u{2502}\r\n\x1b[?25l".as_bytes();
     assert_eq!(
         data.windows(rail.len())
             .filter(|line| *line == rail)
@@ -240,4 +244,18 @@ fn rounded_frames_share_the_connecting_rail() {
         2
     );
     assert!(contains(&data, "\u{256e}".as_bytes()));
+    // The final frame must close rather than join.
+    let end = ::std::format!(
+        "\u{2570}{}\u{256f}\r\n\x1b[?25hAlice:",
+        "\u{2500}".repeat(66)
+    );
+    assert!(contains(&data, end.as_bytes()));
+    let corner = "\x1b[1A\r\u{251c}".as_bytes();
+    assert_eq!(
+        data.windows(corner.len())
+            .filter(|line| *line == corner)
+            .count(),
+        2
+    );
+    assert!(contains(&data, "\u{2570}".as_bytes()));
 }

@@ -16,6 +16,7 @@ use ::std::vec::Vec;
 /// Render prompts with the selected border palette.
 pub(super) struct PromptTheme {
     pub(super) disabled: Vec<String>,
+    pub(super) frame: Frame,
 }
 
 /// Match Laravel's compact box size, adapting to width.
@@ -33,27 +34,31 @@ fn pad(value: &str, size: usize) -> String {
     )
 }
 
-/// Render one row inside the prompt frame.
-fn row(value: &str) -> String {
-    format!(
-        "{}  {}{}\n",
-        paint_error(
-            Frame::current().rail,
-            Color::Muted
-        ),
-        pad(value, width().saturating_sub(4)),
-        paint_error(
-            Frame::current().rail,
-            Color::Muted
-        )
-    )
-}
-
 /// Use the console's stream-specific color settings.
 fn style() -> Style {
     Style::new().force_styling(terminal::colors(
         io::stderr().is_terminal(),
     ))
+}
+
+impl PromptTheme {
+    /// Render one row inside the prompt frame.
+    fn row(&self, value: &str) -> String {
+        format!(
+            "{}  {}{}\n",
+            paint_error(
+                self.frame
+                    .rail,
+                Color::Muted
+            ),
+            pad(value, width().saturating_sub(4)),
+            paint_error(
+                self.frame
+                    .rail,
+                Color::Muted
+            )
+        )
+    }
 }
 
 impl Theme for PromptTheme {
@@ -95,10 +100,11 @@ impl Theme for PromptTheme {
             paint_error(
                 &format!(
                     "{}{}",
-                    Frame::current()
+                    self.frame
                         .rule
                         .repeat(n),
-                    Frame::current().top_right
+                    self.frame
+                        .top_right
                 ),
                 Color::Muted
             )
@@ -116,7 +122,7 @@ impl Theme for PromptTheme {
             self.disabled
                 .iter()
                 .map(|label| {
-                    row(&paint_error(
+                    self.row(&paint_error(
                         &format!("  (-) {label}"),
                         Color::Muted,
                     ))
@@ -128,11 +134,13 @@ impl Theme for PromptTheme {
         let bottom = paint_error(
             &format!(
                 "{}{}{}",
-                Frame::current().bottom_left,
-                Frame::current()
+                self.frame
+                    .bottom_left,
+                self.frame
                     .rule
                     .repeat(width().saturating_sub(2)),
-                Frame::current().bottom_right
+                self.frame
+                    .bottom_right
             ),
             Color::Muted,
         );
@@ -142,7 +150,8 @@ impl Theme for PromptTheme {
             {
                 format!(
                     "{disabled}{bottom}\n{}  {}\n",
-                    Frame::current().rail,
+                    self.frame
+                        .rail,
                     paint_error(error, Color::Yellow)
                 )
             }
@@ -204,11 +213,15 @@ impl Theme for PromptTheme {
             state,
             ThemeState::Active | ThemeState::Error(_)
         ) {
-            row(&self.cursor_with_style(cursor, &tone))
+            self.row(
+                &self.cursor_with_style(cursor, &tone),
+            )
         } else {
-            row(&tone
-                .apply_to(cursor.to_string())
-                .to_string())
+            self.row(
+                &tone
+                    .apply_to(cursor.to_string())
+                    .to_string(),
+            )
         }
     }
     fn format_placeholder(
@@ -220,12 +233,12 @@ impl Theme for PromptTheme {
             state,
             ThemeState::Active | ThemeState::Error(_)
         ) {
-            row(&self.cursor_with_style(
+            self.row(&self.cursor_with_style(
                 cursor,
                 &self.placeholder_style(state),
             ))
         } else {
-            row("")
+            self.row("")
         }
     }
     fn format_confirm(
@@ -237,7 +250,7 @@ impl Theme for PromptTheme {
             state,
             ThemeState::Submit | ThemeState::Cancel
         ) {
-            return row(if confirm {
+            return self.row(if confirm {
                 "Yes"
             } else {
                 "No"
@@ -256,7 +269,7 @@ impl Theme for PromptTheme {
                 paint_error("(*) No", Color::Accent)
             )
         };
-        row(&value)
+        self.row(&value)
     }
     fn format_select_item(
         &self,
@@ -272,7 +285,7 @@ impl Theme for PromptTheme {
                 String::new()
             }
             ThemeState::Submit | ThemeState::Cancel => {
-                row(label)
+                self.row(label)
             }
             _ if selected => {
                 let option = format!(
@@ -291,11 +304,18 @@ impl Theme for PromptTheme {
                 {
                     String::new()
                 } else {
-                    format!("{}{}"," ".repeat(room-prompt_style::measure_text_width(hint)),paint_error(hint,Color::Muted))
+                    let padding = room.saturating_sub(
+                        prompt_style::measure_text_width(hint),
+                    );
+                    format!(
+                        "{}{}",
+                        " ".repeat(padding),
+                        paint_error(hint, Color::Muted)
+                    )
                 };
-                row(&format!("{option}{hint}"))
+                self.row(&format!("{option}{hint}"))
             }
-            _ => row(&paint_error(
+            _ => self.row(&paint_error(
                 &format!("  ( ) {label}"),
                 Color::Muted,
             )),
@@ -314,7 +334,7 @@ impl Theme for PromptTheme {
             ThemeState::Submit | ThemeState::Cancel
         ) {
             return if selected {
-                row(label)
+                self.row(label)
             } else {
                 String::new()
             };
@@ -324,7 +344,7 @@ impl Theme for PromptTheme {
             "{} {mark} {label}",
             if active { ">" } else { " " }
         );
-        row(&paint_error(
+        self.row(&paint_error(
             &value,
             if active {
                 Color::Accent

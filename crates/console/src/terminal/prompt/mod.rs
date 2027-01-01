@@ -17,12 +17,16 @@ use ::std::vec::Vec;
 /// Convert interrupted prompts into typed cancellation.
 fn answer<T>(value: io::Result<T>) -> Result<T, Error> {
     match value {
-        Ok(value) => Ok(value),
+        Ok(value) => {
+            CONTINUING.store(true, Ordering::Relaxed);
+            Ok(value)
+        }
         Err(error)
             if error.kind()
                 == io::ErrorKind::Interrupted =>
         {
-            // Console owns the sole cancellation diagnostic.
+            // Console owns the sole cancellation
+            // diagnostic.
             Err(Error::cancelled("Cancelled"))
         }
         Err(error) => {
@@ -41,18 +45,28 @@ pub(super) fn reset_sequence() {
 
 /// Draw the first margin or a connecting rail.
 fn begin_prompt(disabled: &[&str]) {
-    if CONTINUING.swap(true, Ordering::Relaxed) {
+    let frame = Frame::current();
+    if CONTINUING.swap(false, Ordering::Relaxed) {
+        // Only now is the preceding frame a junction.
+        // Reopen its corner and keep the rail continuous.
+        if frame.junction != frame.bottom_left {
+            ::std::eprint!(
+                "\x1b[1A\r{}\x1b[1B\r",
+                paint_error(
+                    frame.junction,
+                    Color::Muted
+                )
+            );
+        }
         ::std::eprintln!(
             "{}",
-            paint_error(
-                Frame::current().rail,
-                Color::Muted
-            )
+            paint_error(frame.rail, Color::Muted)
         );
     } else {
         ::std::eprintln!();
     }
     cliclack::set_theme(PromptTheme {
+        frame,
         disabled: disabled
             .iter()
             .map(|value| value.to_string())
@@ -101,7 +115,8 @@ pub(crate) fn select(
     select_with_disabled(label, options, &[], default)
 }
 
-/// Display unavailable items without making them choices.
+/// Display unavailable items without making them
+/// choices.
 pub(crate) fn select_with_disabled(
     label: &str,
     options: &[&str],

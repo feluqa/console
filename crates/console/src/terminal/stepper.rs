@@ -90,7 +90,8 @@ impl Stepper {
             failure: None,
         };
         let outcome = operation(&mut context);
-        // A swallowed child error still fails the parent.
+        // A swallowed child error still fails the
+        // parent.
         let outcome = match context.failure {
             Some(error) => Err(error),
             None => outcome,
@@ -145,7 +146,18 @@ impl Stepper {
                     } else {
                         "failed"
                     };
-                    error.summary(format!("{} completed, 1 {failed}, {} not run ({:.1}s)", self.completed, self.total - self.current, self.started.elapsed().as_secs_f64()))
+                    let remaining =
+                        self.total - self.current;
+                    let seconds = self
+                        .started
+                        .elapsed()
+                        .as_secs_f64();
+                    let completed = self.completed;
+                    let summary = format!(
+                        "{completed} completed, 1 {failed}, \
+                         {remaining} not run ({seconds:.1}s)"
+                    );
+                    error.summary(summary)
                 } else {
                     error
                 };

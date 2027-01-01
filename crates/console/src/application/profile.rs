@@ -80,7 +80,8 @@ impl Profiles {
                 );
             }
             identifiers.push(profile.id);
-            // All executable names resolve unambiguously.
+            // All executable names resolve
+            // unambiguously.
             for name in iter::once(profile.binary_name)
                 .chain(
                     profile
@@ -145,5 +146,47 @@ impl Profiles {
                     selected.to_string(),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Profile, Profiles};
+    use ::core::option::Option::None;
+    use ::std::assert;
+
+    const MAIN: Profile = Profile {
+        id: "main",
+        name: "Main",
+        binary_name: "main",
+        commands_directory: "commands",
+        header: None,
+        launch_aliases: &[],
+    };
+
+    #[test]
+    fn rejects_duplicate_executable_names() {
+        static PROFILES: [Profile; 2] = [
+            MAIN,
+            Profile {
+                id: "second",
+                ..MAIN
+            },
+        ];
+        assert!(Profiles::new(&PROFILES).is_err());
+    }
+
+    #[test]
+    fn rejects_alias_conflicts() {
+        static PROFILES: [Profile; 2] = [
+            MAIN,
+            Profile {
+                id: "second",
+                binary_name: "second",
+                launch_aliases: &["main"],
+                ..MAIN
+            },
+        ];
+        assert!(Profiles::new(&PROFILES).is_err());
     }
 }
