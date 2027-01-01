@@ -17,7 +17,8 @@ build = ["dep:syn"]
 [dependencies]
 inventory = "0.3"
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
-signal-hook = "0.3"
 shlex = "2"
+cliclack = { version = "0.5", default-features = false }
+prompt-style = { package = "console", version = "0.16" }
 feluqa-console-macros = { version = "0.1.0", path = "../macros" }
 syn = { version = "2", features = ["full"], optional = true }

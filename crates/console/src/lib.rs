@@ -11,13 +11,14 @@
 //! product has compiled and linked.
 
 extern crate alloc;
+extern crate cliclack;
 extern crate core;
 extern crate crossterm;
 extern crate feluqa_console_macros;
 pub extern crate inventory;
+extern crate prompt_style;
 extern crate self as feluqa_console;
 extern crate shlex;
-extern crate signal_hook;
 extern crate std;
 #[cfg(feature = "build")]
 extern crate syn;
@@ -34,6 +35,7 @@ pub mod build;
 
 // Terminal implementation, hidden behind the facade.
 mod executable;
+mod prompt;
 mod terminal;
 
 /// Typed console diagnostics and exit codes.

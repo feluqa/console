@@ -6,7 +6,6 @@ use crate::std::cmp::Ord;
 use crate::std::convert::From;
 use crate::std::io::{self, IsTerminal, Write};
 use crate::std::iter::{IntoIterator, Iterator};
-use crate::std::ops::Drop;
 use crate::std::option::Option;
 use crate::std::option::Option::{None, Some};
 use crate::std::result::Result;
@@ -14,8 +13,7 @@ use crate::std::result::Result::{Err, Ok};
 use crate::std::string::{String, ToString};
 use crate::std::vec::Vec;
 use crate::std::{
-    eprint, eprintln, matches, println, vec, write,
-    writeln,
+    eprint, eprintln, matches, println, writeln,
 };
 
 /// ANSI style used by Feluqa Console output.
@@ -98,7 +96,7 @@ pub fn colors_enabled() -> bool {
 }
 
 /// Determine color independently for each stream.
-fn colors(terminal: bool) -> bool {
+pub(crate) fn colors(terminal: bool) -> bool {
     terminal
         && !ci()
         && !crate::std::env::var_os("NO_COLOR")
@@ -478,6 +476,14 @@ pub fn text(
             "Interactive terminal required.",
         ));
     }
+    if cursor_controls_enabled() {
+        return crate::prompt::text(
+            label,
+            placeholder,
+            default,
+            required,
+        );
+    }
     let hint = placeholder.unwrap_or("");
     let fallback = default.unwrap_or("");
     eprint!(
@@ -531,6 +537,9 @@ pub fn confirm(
     label: &str,
     default: bool,
 ) -> Result<bool, Error> {
+    if cursor_controls_enabled() {
+        return crate::prompt::confirm(label, default);
+    }
     let marker = if default { "Y/n" } else { "y/N" };
     let answer = text(
         &crate::std::format!(
@@ -576,7 +585,7 @@ pub fn select(
         ));
     }
     if cursor_controls_enabled() {
-        return interactive_select(
+        return crate::prompt::select(
             label, options, default,
         );
     }
@@ -647,422 +656,7 @@ pub fn multiselect(
             "a default selection is outside the available range",
         ));
     }
-    let mut selected = vec![false; options.len()];
-    for index in defaults {
-        if let Some(value) = selected.get_mut(*index) {
-            *value = true;
-        }
-    }
-    let _cursor = interactive_choices(
-        label,
-        options,
-        0,
-        &mut selected,
-        true,
-    )?;
-    Ok(selected
-        .iter()
-        .enumerate()
-        .filter_map(|(index, is_selected)| {
-            if *is_selected {
-                Some(index)
-            } else {
-                None
-            }
-        })
-        .collect())
-}
-
-/// Run the interactive single-choice prompt.
-fn interactive_select(
-    label: &str,
-    options: &[&str],
-    default: usize,
-) -> Result<usize, Error> {
-    let mut selected = vec![false; options.len()];
-    selected[default.min(options.len() - 1)] = true;
-    let index = interactive_choices(
-        label,
-        options,
-        default.min(options.len() - 1),
-        &mut selected,
-        false,
-    )?;
-    Ok(index)
-}
-
-/// Handle navigation and selection in the prompt.
-fn interactive_choices(
-    label: &str,
-    options: &[&str],
-    mut cursor: usize,
-    selected: &mut [bool],
-    multiple: bool,
-) -> Result<usize, Error> {
-    use crate::crossterm::ExecutableCommand;
-    use crate::crossterm::cursor::{
-        MoveToColumn, MoveUp,
-    };
-    use crate::crossterm::event::{
-        self, Event, KeyCode, KeyEventKind,
-        KeyModifiers,
-    };
-    use crate::crossterm::terminal::{
-        Clear, ClearType, enable_raw_mode,
-    };
-    use crate::std::io::stderr;
-    use crate::std::sync::Arc;
-    use crate::std::sync::atomic::{
-        AtomicUsize, Ordering,
-    };
-    use crate::std::time::Duration;
-
-    let mut signals = SignalGuard::new();
-    enable_raw_mode()
-        .map_err(|error| error.to_string())?;
-    let _raw_mode = RawMode;
-    let interrupted = Arc::new(AtomicUsize::new(0));
-    signals.register(
-        crate::signal_hook::consts::SIGINT,
-        &interrupted,
-        130,
-    )?;
-    signals.register(
-        crate::signal_hook::consts::SIGTERM,
-        &interrupted,
-        143,
-    )?;
-    let mut output = stderr();
-    draw_choices(
-        &mut output,
-        label,
-        options,
-        cursor,
-        selected,
-        multiple,
-    )
-    .map_err(|error| error.to_string())?;
-    loop {
-        let exit_status =
-            interrupted.load(Ordering::SeqCst);
-        if exit_status != 0 {
-            finish_choices(&mut output)
-                .map_err(|error| error.to_string())?;
-            return Err(Error::cancelled(
-                if exit_status == 130 {
-                    "Interrupted"
-                } else {
-                    "Terminated"
-                },
-            ));
-        }
-        if !event::poll(Duration::from_millis(100)).map_err(
-            |error| {
-                if error.kind()
-                    == crate::std::io::ErrorKind::Interrupted
-                {
-                    if interrupted.load(Ordering::SeqCst) == 143
-                    {
-                        Error::cancelled("Terminated")
-                    } else {
-                        Error::cancelled("Interrupted")
-                    }
-                } else {
-                    Error::failure(error.to_string())
-                }
-            },
-        )? {
-            continue;
-        }
-        match event::read().map_err(|error| {
-            if error.kind()
-                == crate::std::io::ErrorKind::Interrupted
-            {
-                if interrupted.load(Ordering::SeqCst) == 143 {
-                    Error::cancelled("Terminated")
-                } else {
-                    Error::cancelled("Interrupted")
-                }
-            } else {
-                Error::failure(error.to_string())
-            }
-        })? {
-            Event::Key(key)
-                if matches!(
-                    key.kind,
-                    KeyEventKind::Press | KeyEventKind::Repeat
-                ) =>
-            {
-                match key.code {
-                    KeyCode::Up => {
-                        cursor = cursor.saturating_sub(1)
-                    }
-                    KeyCode::Down => {
-                        cursor =
-                            (cursor + 1).min(options.len() - 1)
-                    }
-                    KeyCode::Home => cursor = 0,
-                    KeyCode::End => cursor = options.len() - 1,
-                    KeyCode::Char(' ') if multiple => {
-                        selected[cursor] = !selected[cursor]
-                    }
-                    KeyCode::Enter => {
-                        finish_choices(&mut output).map_err(
-                            |error| error.to_string(),
-                        )?;
-                        if multiple {
-                            return Ok(cursor);
-                        }
-                        selected.fill(false);
-                        selected[cursor] = true;
-                        return Ok(cursor);
-                    }
-                    KeyCode::Esc | KeyCode::Char('q') => {
-                        finish_choices(&mut output).map_err(
-                            |error| error.to_string(),
-                        )?;
-                        return Err(Error::cancelled("Cancelled"));
-                    }
-                    KeyCode::Char('c')
-                        if key
-                            .modifiers
-                            .contains(KeyModifiers::CONTROL) =>
-                    {
-                        finish_choices(&mut output).map_err(
-                            |error| error.to_string(),
-                        )?;
-                        return Err(Error::cancelled("Cancelled"));
-                    }
-                    KeyCode::Char('d')
-                        if key
-                            .modifiers
-                            .contains(KeyModifiers::CONTROL) =>
-                    {
-                        finish_choices(&mut output).map_err(
-                            |error| error.to_string(),
-                        )?;
-                        return Err(Error::cancelled("Cancelled"));
-                    }
-                    KeyCode::Char(value)
-                        if !multiple
-                            && value.is_ascii_digit() =>
-                    {
-                        let index =
-                            value.to_digit(10).unwrap_or(0)
-                                as usize;
-                        if index > 0 && index <= options.len() {
-                            finish_choices(&mut output)
-                                .map_err(|error| {
-                                    error.to_string()
-                                })?;
-                            return Ok(index - 1);
-                        }
-                    }
-                    _ => {}
-                }
-                output
-                    .execute(MoveToColumn(0))
-                    .and_then(|stream| {
-                        stream.execute(MoveUp(
-                            (options.len() + 2) as u16,
-                        ))
-                    })
-                    .and_then(|stream| {
-                        stream.execute(Clear(
-                            ClearType::FromCursorDown,
-                        ))
-                    })
-                    .map_err(|error| error.to_string())?;
-                draw_choices(
-                    &mut output,
-                    label,
-                    options,
-                    cursor,
-                    selected,
-                    multiple,
-                )
-                .map_err(|error| error.to_string())?;
-            }
-            Event::Resize(_, _) => {
-                output
-                    .execute(MoveToColumn(0))
-                    .and_then(|stream| {
-                        stream.execute(MoveUp(
-                            (options.len() + 2) as u16,
-                        ))
-                    })
-                    .and_then(|stream| {
-                        stream.execute(Clear(
-                            ClearType::FromCursorDown,
-                        ))
-                    })
-                    .map_err(|error| error.to_string())?;
-                draw_choices(
-                    &mut output,
-                    label,
-                    options,
-                    cursor,
-                    selected,
-                    multiple,
-                )
-                .map_err(|error| error.to_string())?;
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Render the current set of selectable options.
-fn draw_choices<W: Write>(
-    output: &mut W,
-    label: &str,
-    options: &[&str],
-    cursor: usize,
-    selected: &[bool],
-    multiple: bool,
-) -> crate::std::io::Result<()> {
-    write!(
-        output,
-        "{}\r\n",
-        paint_error(label, Color::Accent)
-    )?;
-    for (index, option) in options
-        .iter()
-        .enumerate()
-    {
-        let option = truncate(
-            option,
-            columns()
-                .saturating_sub(10)
-                .max(10),
-        );
-        let marker = if index == cursor {
-            paint_error(">", Color::Green)
-        } else {
-            String::from(" ")
-        };
-        let check = if multiple {
-            if selected[index] { "[x]" } else { "[ ]" }
-        } else {
-            "   "
-        };
-        let value = crate::std::format!(
-            "  {marker} {check} {option}"
-        );
-        if index == cursor {
-            write!(
-                output,
-                "{}",
-                reverse_video(&value)
-            )?;
-        } else {
-            write!(output, "{value}")?;
-        }
-        output.write_all(b"\r\n")?;
-    }
-    write!(
-        output,
-        "{}\r\n",
-        paint_error(
-            if multiple {
-                "up/down move | space toggle | enter done | q cancel"
-            } else {
-                "up/down move | enter select | number shortcut | q cancel"
-            },
-            Color::Muted
-        )
-    )?;
-    output.flush()
-}
-
-/// Finish the selector and restore its output.
-fn finish_choices<W: Write>(
-    output: &mut W,
-) -> crate::std::io::Result<()> {
-    output.write_all(b"\r\n")?;
-    output.flush()
-}
-
-/// Apply reverse video to the selected option.
-fn reverse_video(value: &str) -> String {
-    if colors_enabled() {
-        crate::std::format!("\u{1b}[7m{value}\u{1b}[0m")
-    } else {
-        String::from(value)
-    }
-}
-
-/// Limit displayed text to the available width.
-fn truncate(value: &str, maximum: usize) -> String {
-    if value
-        .chars()
-        .count()
-        <= maximum
-    {
-        return String::from(value);
-    }
-    let mut shortened = value
-        .chars()
-        .take(maximum.saturating_sub(3))
-        .collect::<String>();
-    shortened.push_str("...");
-    shortened
-}
-
-struct RawMode;
-
-impl Drop for RawMode {
-    /// Restore terminal state when the guard exits.
-    fn drop(&mut self) {
-        let _ = crate::crossterm::terminal::disable_raw_mode();
-    }
-}
-
-struct SignalGuard(Vec<crate::signal_hook::SigId>);
-
-impl SignalGuard {
-    /// Initialize the terminal signal guard.
-    fn new() -> Self {
-        Self(Vec::new())
-    }
-
-    /// Register a signal with the cleanup guard.
-    fn register(
-        &mut self,
-        signal: crate::std::os::raw::c_int,
-        interrupted: &crate::std::sync::Arc<
-            crate::std::sync::atomic::AtomicUsize,
-        >,
-        exit_status: usize,
-    ) -> Result<(), String> {
-        let id = crate::signal_hook::flag::register_usize(
-            signal,
-            crate::std::sync::Arc::clone(interrupted),
-            exit_status,
-        )
-        .map_err(|error| {
-            crate::std::format!(
-                "could not register terminal signal handler: {error}"
-            )
-        })?;
-        self.0
-            .push(id);
-        Ok(())
-    }
-}
-
-impl Drop for SignalGuard {
-    /// Restore terminal state when the guard exits.
-    fn drop(&mut self) {
-        for signal in self
-            .0
-            .drain(..)
-        {
-            let _ = crate::signal_hook::low_level::unregister(
-                signal,
-            );
-        }
-    }
+    crate::prompt::multiselect(label, options, defaults)
 }
 
 /// Display a simple aligned table.
