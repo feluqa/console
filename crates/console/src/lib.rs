@@ -77,7 +77,10 @@ pub mod generator;
 #[macro_export]
 macro_rules! include_profile_commands {
     () => {
-        include!(concat!(env!("OUT_DIR"), "/profile_commands.rs"));
+        include!(concat!(
+            env!("OUT_DIR"),
+            "/profile_commands.rs"
+        ));
     };
 }
 
@@ -293,7 +296,8 @@ pub struct CommandDescriptor {
     /// Omit this command from ordinary help while keeping it callable.
     pub hidden: bool,
     /// Compiled command implementation.
-    pub handler: for<'a> fn(&mut CommandContext<'a>) -> CommandResult,
+    pub handler:
+        for<'a> fn(&mut CommandContext<'a>) -> CommandResult,
 }
 
 inventory::collect!(CommandDescriptor);
@@ -336,10 +340,16 @@ pub enum RegistryError {
 }
 
 impl fmt::Display for RegistryError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        formatter: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         match self {
             Self::DuplicatePath(path) => {
-                write!(formatter, "duplicate console command path `{path}`")
+                write!(
+                    formatter,
+                    "duplicate console command path `{path}`"
+                )
             }
             Self::UnknownCommand(path) => {
                 write!(formatter, "unknown command `{path}`")
@@ -371,7 +381,10 @@ impl fmt::Display for RegistryError {
                 )
             }
             Self::UnknownProfile(profile) => {
-                write!(formatter, "unknown console profile `{profile}`")
+                write!(
+                    formatter,
+                    "unknown console profile `{profile}`"
+                )
             }
         }
     }
@@ -387,17 +400,23 @@ impl CommandRegistry {
     pub fn discover() -> Result<Self, RegistryError> {
         let mut commands: Vec<&'static CommandDescriptor> =
             inventory::iter::<CommandDescriptor>().collect();
-        commands.sort_by(|left, right| left.name.cmp(right.name));
-        let mut paths: Vec<(&str, &CommandDescriptor)> = Vec::new();
+        commands
+            .sort_by(|left, right| left.name.cmp(right.name));
+        let mut paths: Vec<(&str, &CommandDescriptor)> =
+            Vec::new();
         for command in &commands {
             for path in core::iter::once(command.name)
                 .chain(command.aliases.iter().copied())
             {
                 if paths.iter().any(|(existing, previous)| {
                     *existing == path
-                        && commands_share_profile(previous, command)
+                        && commands_share_profile(
+                            previous, command,
+                        )
                 }) {
-                    return Err(RegistryError::DuplicatePath(path.to_string()));
+                    return Err(RegistryError::DuplicatePath(
+                        path.to_string(),
+                    ));
                 }
                 paths.push((path, command));
             }
@@ -416,7 +435,9 @@ impl CommandRegistry {
             .copied()
             .filter(|command| {
                 (include_hidden || !command.hidden)
-                    && command_belongs_to_profile(command, profile)
+                    && command_belongs_to_profile(
+                        command, profile,
+                    )
             })
             .collect()
     }
@@ -430,7 +451,9 @@ impl CommandRegistry {
     ) -> Vec<&'static CommandDescriptor> {
         self.commands(profile, include_hidden)
             .into_iter()
-            .filter(|command| context_matches(command.context, context))
+            .filter(|command| {
+                context_matches(command.context, context)
+            })
             .collect()
     }
 
@@ -445,9 +468,12 @@ impl CommandRegistry {
             .copied()
             .find(|command| {
                 command_belongs_to_profile(command, profile)
-                    && (command.name == path || command.aliases.contains(&path))
+                    && (command.name == path
+                        || command.aliases.contains(&path))
             })
-            .ok_or_else(|| RegistryError::UnknownCommand(path.to_string()))
+            .ok_or_else(|| {
+                RegistryError::UnknownCommand(path.to_string())
+            })
     }
 
     /// Resolve a command only when it is available in the detected context.
@@ -458,14 +484,18 @@ impl CommandRegistry {
         context: &str,
     ) -> Result<&'static CommandDescriptor, RegistryError> {
         match self.resolve(profile, path) {
-            Ok(command) if context_matches(command.context, context) => {
+            Ok(command)
+                if context_matches(command.context, context) =>
+            {
                 Ok(command)
             }
-            Ok(command) => Err(RegistryError::UnavailableInContext {
-                path: command.name.to_string(),
-                required: command.context.to_string(),
-                active: context.to_string(),
-            }),
+            Ok(command) => {
+                Err(RegistryError::UnavailableInContext {
+                    path: command.name.to_string(),
+                    required: command.context.to_string(),
+                    active: context.to_string(),
+                })
+            }
             Err(error) => Err(error),
         }
     }
@@ -519,13 +549,17 @@ impl CommandRegistry {
         use std::io::{self, Write};
         let mut output = io::stdout().lock();
         if let Some(topic) = topic {
-            match self.resolve_in_context(profile, topic, context) {
+            match self
+                .resolve_in_context(profile, topic, context)
+            {
                 Ok(command) => {
                     writeln!(
                         output,
                         "{}",
                         terminal::paint(
-                            command.usage.unwrap_or(command.name),
+                            command
+                                .usage
+                                .unwrap_or(command.name),
                             terminal::Color::Cyan
                         )
                     )
@@ -543,24 +577,39 @@ impl CommandRegistry {
                         writeln!(
                             output,
                             "{} {}",
-                            terminal::paint("Aliases:", terminal::Color::Muted),
+                            terminal::paint(
+                                "Aliases:",
+                                terminal::Color::Muted
+                            ),
                             command.aliases.join(", ")
                         )
                         .map_err(io_error)?;
                     }
                     return Ok(());
                 }
-                Err(error @ RegistryError::UnavailableInContext { .. }) => {
+                Err(
+                    error
+                    @ RegistryError::UnavailableInContext {
+                        ..
+                    },
+                ) => {
                     return Err(error);
                 }
                 Err(_) => {}
             }
             let children: Vec<&'static CommandDescriptor> = self
-                .commands_in_context(profile, include_hidden, context)
+                .commands_in_context(
+                    profile,
+                    include_hidden,
+                    context,
+                )
                 .into_iter()
                 .filter(|command| {
                     command.name.starts_with(topic)
-                        && command.name.as_bytes().get(topic.len())
+                        && command
+                            .name
+                            .as_bytes()
+                            .get(topic.len())
                             == Some(&b' ')
                 })
                 .collect();
@@ -568,7 +617,10 @@ impl CommandRegistry {
                 writeln!(
                     output,
                     "{} {}\n",
-                    terminal::paint(product, terminal::Color::Accent),
+                    terminal::paint(
+                        product,
+                        terminal::Color::Accent
+                    ),
                     topic
                 )
                 .map_err(io_error)?;
@@ -585,13 +637,18 @@ impl CommandRegistry {
                 }
                 return Ok(());
             }
-            return Err(RegistryError::UnknownCommand(topic.to_string()));
+            return Err(RegistryError::UnknownCommand(
+                topic.to_string(),
+            ));
         }
         if let Some(notice) = notice {
             write!(
                 output,
                 "{}",
-                terminal::status_block(notice, terminal::OutputStyle::Info)
+                terminal::status_block(
+                    notice,
+                    terminal::OutputStyle::Info
+                )
             )
             .map_err(io_error)?;
         } else {
@@ -608,20 +665,28 @@ impl CommandRegistry {
             )
         )
         .map_err(io_error)?;
-        for command in
-            self.commands_in_context(profile, include_hidden, context)
-        {
+        for command in self.commands_in_context(
+            profile,
+            include_hidden,
+            context,
+        ) {
             let aliases = if command.aliases.is_empty() {
                 String::new()
             } else {
-                alloc::format!("  aliases: {}", command.aliases.join(", "))
+                alloc::format!(
+                    "  aliases: {}",
+                    command.aliases.join(", ")
+                )
             };
             writeln!(
                 output,
                 "{}",
                 terminal::command_entry(
                     command.name,
-                    &alloc::format!("{}{aliases}", command.description)
+                    &alloc::format!(
+                        "{}{aliases}",
+                        command.description
+                    )
                 )
             )
             .map_err(io_error)?;
@@ -684,7 +749,8 @@ impl CommandRegistry {
         use std::io::{self, Write};
         if !profile.header.is_empty() {
             let mut output = io::stdout().lock();
-            writeln!(output, "{}", profile.header).map_err(io_error)?;
+            writeln!(output, "{}", profile.header)
+                .map_err(io_error)?;
         }
         self.print_help_in_context_with_notice(
             profile.id,
@@ -728,11 +794,15 @@ fn commands_share_profile(
     }
 }
 
-fn command_profile(command: &CommandDescriptor) -> Option<String> {
+fn command_profile(
+    command: &CommandDescriptor,
+) -> Option<String> {
     command
         .module_path
         .split("::")
-        .find_map(|component| component.strip_prefix("__feluqa_command_"))
+        .find_map(|component| {
+            component.strip_prefix("__feluqa_command_")
+        })
         .and_then(|component| {
             let (length, rest) = component.split_once('_')?;
             let length = length.parse::<usize>().ok()?;
@@ -768,12 +838,20 @@ pub fn parse_in_context<'a>(
     ) {
         Ok(parsed) => Ok(parsed),
         Err(error) => {
-            match parse_descriptors(registry.commands(profile, true), words) {
-                Ok(parsed) => Err(RegistryError::UnavailableInContext {
-                    path: parsed.descriptor.name.to_string(),
-                    required: parsed.descriptor.context.to_string(),
-                    active: context.to_string(),
-                }),
+            match parse_descriptors(
+                registry.commands(profile, true),
+                words,
+            ) {
+                Ok(parsed) => {
+                    Err(RegistryError::UnavailableInContext {
+                        path: parsed.descriptor.name.to_string(),
+                        required: parsed
+                            .descriptor
+                            .context
+                            .to_string(),
+                        active: context.to_string(),
+                    })
+                }
                 Err(_) => Err(error),
             }
         }
@@ -784,7 +862,8 @@ fn parse_descriptors<'a>(
     commands: Vec<&'static CommandDescriptor>,
     words: &'a [String],
 ) -> Result<ParsedCommand<'a>, RegistryError> {
-    let mut best: Option<(&'static CommandDescriptor, usize)> = None;
+    let mut best: Option<(&'static CommandDescriptor, usize)> =
+        None;
     for descriptor in commands {
         for path in core::iter::once(descriptor.name)
             .chain(descriptor.aliases.iter().copied())
@@ -795,7 +874,9 @@ fn parse_descriptors<'a>(
                     .iter()
                     .zip(words.iter())
                     .all(|(part, word)| *part == word.as_str())
-                && best.map(|(_, length)| parts.len() > length).unwrap_or(true)
+                && best
+                    .map(|(_, length)| parts.len() > length)
+                    .unwrap_or(true)
             {
                 best = Some((descriptor, parts.len()));
             }
@@ -806,7 +887,9 @@ fn parse_descriptors<'a>(
             descriptor,
             arguments: &words[consumed..],
         }),
-        None => Err(RegistryError::UnknownCommand(words.join(" "))),
+        None => {
+            Err(RegistryError::UnknownCommand(words.join(" ")))
+        }
     }
 }
 
@@ -836,7 +919,9 @@ pub struct MakeConsole {
 /// Product-provided state initialized once before dispatching a console command.
 pub trait ConsoleHost: Any {
     /// Create host state for the current working directory.
-    fn create(current_directory: &std::path::Path) -> Result<Self, String>
+    fn create(
+        current_directory: &std::path::Path,
+    ) -> Result<Self, String>
     where
         Self: core::marker::Sized;
 
@@ -849,7 +934,10 @@ pub trait ConsoleHost: Any {
     }
 
     /// Optional product-defined startup/help notice for the selected profile.
-    fn context_notice(&self, _profile: &str) -> Option<&'static str> {
+    fn context_notice(
+        &self,
+        _profile: &str,
+    ) -> Option<&'static str> {
         None
     }
 }
@@ -859,14 +947,17 @@ pub struct ConsoleHostDescriptor {
     /// Check whether the declared profile table uses this host factory.
     pub supports_profile: fn(&str) -> bool,
     /// Create this profile's host from the working directory.
-    pub create:
-        fn(&std::path::Path) -> Result<std::boxed::Box<dyn Any>, String>,
+    pub create: fn(
+        &std::path::Path,
+    )
+        -> Result<std::boxed::Box<dyn Any>, String>,
     /// Read the process status selected by a command.
     pub exit_code: fn(&dyn Any) -> std::process::ExitCode,
     /// Read the product-defined command context from a host instance.
     pub command_context: fn(&dyn Any) -> &'static str,
     /// Product-defined notice for the profile and detected host context.
-    pub context_notice: fn(&dyn Any, &str) -> Option<&'static str>,
+    pub context_notice:
+        fn(&dyn Any, &str) -> Option<&'static str>,
 }
 
 inventory::collect!(ConsoleHostDescriptor);
@@ -910,7 +1001,9 @@ impl MakeConsole {
             .into_iter()
             .map(|argument: OsString| {
                 argument.into_string().map_err(|_| {
-                    String::from("command arguments must be valid UTF-8")
+                    String::from(
+                        "command arguments must be valid UTF-8",
+                    )
                 })
             })
             .collect::<Result<Vec<String>, String>>()
@@ -921,13 +1014,14 @@ impl MakeConsole {
                 return ExitCode::FAILURE;
             }
         };
-        let (requested, _, _) = match selected_profile(&arguments) {
-            Ok(selected) => selected,
-            Err(error) => {
-                terminal::error(&error);
-                return ExitCode::FAILURE;
-            }
-        };
+        let (requested, _, _) =
+            match selected_profile(&arguments) {
+                Ok(selected) => selected,
+                Err(error) => {
+                    terminal::error(&error);
+                    return ExitCode::FAILURE;
+                }
+            };
         let profiles = match Profiles::new(self.profiles) {
             Ok(profiles) => profiles,
             Err(error) => {
@@ -935,16 +1029,21 @@ impl MakeConsole {
                 return ExitCode::FAILURE;
             }
         };
-        let profile =
-            match profiles.select(requested.as_deref(), Some(binary_name)) {
-                Ok(profile) => profile,
-                Err(error) => {
-                    terminal::error(&alloc::format!("{error}"));
-                    return ExitCode::FAILURE;
-                }
-            };
-        let host_factory = inventory::iter::<ConsoleHostDescriptor>()
-            .find(|provider| (provider.supports_profile)(&profile.id));
+        let profile = match profiles
+            .select(requested.as_deref(), Some(binary_name))
+        {
+            Ok(profile) => profile,
+            Err(error) => {
+                terminal::error(&alloc::format!("{error}"));
+                return ExitCode::FAILURE;
+            }
+        };
+        let host_factory = inventory::iter::<
+            ConsoleHostDescriptor,
+        >()
+        .find(|provider| {
+            (provider.supports_profile)(&profile.id)
+        });
         let current = match std::env::current_dir() {
             Ok(directory) => directory,
             Err(error) => {
@@ -954,21 +1053,25 @@ impl MakeConsole {
                 return ExitCode::FAILURE;
             }
         };
-        let mut host: std::boxed::Box<dyn Any> = match host_factory {
-            Some(provider) => match (provider.create)(&current) {
-                Ok(host) => host,
-                Err(error) => {
-                    terminal::error(&error);
-                    return ExitCode::FAILURE;
+        let mut host: std::boxed::Box<dyn Any> =
+            match host_factory {
+                Some(provider) => {
+                    match (provider.create)(&current) {
+                        Ok(host) => host,
+                        Err(error) => {
+                            terminal::error(&error);
+                            return ExitCode::FAILURE;
+                        }
+                    }
                 }
-            },
-            None => std::boxed::Box::new(()),
-        };
+                None => std::boxed::Box::new(()),
+            };
         let active_context = host_factory
             .map(|provider| (provider.command_context)(&*host))
             .unwrap_or("outside");
-        let notice = host_factory
-            .and_then(|provider| (provider.context_notice)(&*host, profile.id));
+        let notice = host_factory.and_then(|provider| {
+            (provider.context_notice)(&*host, profile.id)
+        });
         match run_in_context_with_notice(
             self.profiles,
             binary_name,
@@ -1028,7 +1131,9 @@ impl MakeConsole {
             .into_iter()
             .map(|argument: OsString| {
                 argument.into_string().map_err(|_| {
-                    String::from("command arguments must be valid UTF-8")
+                    String::from(
+                        "command arguments must be valid UTF-8",
+                    )
                 })
             })
             .collect::<Result<Vec<String>, String>>()
@@ -1046,7 +1151,12 @@ impl MakeConsole {
                 return ExitCode::FAILURE;
             }
         };
-        match run(self.profiles, binary_name, &arguments, &mut host) {
+        match run(
+            self.profiles,
+            binary_name,
+            &arguments,
+            &mut host,
+        ) {
             Ok(()) => exit_code(&host),
             Err(error) => finish_console_error(&error),
         }
@@ -1114,15 +1224,15 @@ fn run_in_context_with_notice(
     command_context: &str,
     notice: Option<&'static str>,
 ) -> Result<(), String> {
-    let profiles =
-        Profiles::new(profiles).map_err(|error| error.to_string())?;
+    let profiles = Profiles::new(profiles)
+        .map_err(|error| error.to_string())?;
     let (requested, interactive_requested, arguments) =
         selected_profile(arguments)?;
     let profile = profiles
         .select(requested.as_deref(), Some(binary_name))
         .map_err(|error| error.to_string())?;
-    let registry =
-        CommandRegistry::discover().map_err(|error| error.to_string())?;
+    let registry = CommandRegistry::discover()
+        .map_err(|error| error.to_string())?;
     if interactive_requested && !terminal::interactive() {
         return Err(String::from(
             "interactive mode requires a terminal; pass all command arguments for CI or automation",
@@ -1132,12 +1242,15 @@ fn run_in_context_with_notice(
         || arguments.first().is_some_and(|word| {
             matches!(word.as_str(), "--help" | "-h" | "help")
         })
-        || arguments
-            .iter()
-            .any(|word| matches!(word.as_str(), "--help" | "-h"));
+        || arguments.iter().any(|word| {
+            matches!(word.as_str(), "--help" | "-h")
+        });
     if interactive_requested && arguments.is_empty() {
         if !profile.header.is_empty() {
-            terminal::echo(profile.header, terminal::OutputStyle::Plain);
+            terminal::echo(
+                profile.header,
+                terminal::OutputStyle::Plain,
+            );
             if notice.is_none() {
                 terminal::blankline();
             }
@@ -1146,10 +1259,17 @@ fn run_in_context_with_notice(
     } else if !is_help {
         print_startup_notice(notice);
     }
-    let parsed = if interactive_requested && arguments.is_empty() {
-        let commands =
-            registry.commands_in_context(profile.id, false, command_context);
-        let selected = choose_command(&commands, "What would you like to do?")?;
+    let parsed = if interactive_requested && arguments.is_empty()
+    {
+        let commands = registry.commands_in_context(
+            profile.id,
+            false,
+            command_context,
+        );
+        let selected = choose_command(
+            &commands,
+            "What would you like to do?",
+        )?;
         ParsedCommand {
             descriptor: commands[selected],
             arguments,
@@ -1170,7 +1290,10 @@ fn run_in_context_with_notice(
             )
             .map_err(|error| error.to_string())?;
         return Ok(());
-    } else if arguments.first().is_some_and(|word| word == "help") {
+    } else if arguments
+        .first()
+        .is_some_and(|word| word == "help")
+    {
         let topic = arguments
             .get(1..)
             .unwrap_or_default()
@@ -1229,22 +1352,30 @@ fn run_in_context_with_notice(
             Err(RegistryError::UnknownCommand(_)) => {
                 let prefix = arguments.join(" ");
                 let commands = registry
-                    .commands_in_context(profile.id, false, command_context)
+                    .commands_in_context(
+                        profile.id,
+                        false,
+                        command_context,
+                    )
                     .into_iter()
                     .filter(|command| {
                         command.name.starts_with(&prefix)
-                            && (command.name.len() > prefix.len()
+                            && (command.name.len()
+                                > prefix.len()
                                 || command.name == prefix)
                     })
                     .collect::<Vec<_>>();
                 if commands.is_empty() {
-                    return Err(
-                        RegistryError::UnknownCommand(prefix).to_string()
-                    );
+                    return Err(RegistryError::UnknownCommand(
+                        prefix,
+                    )
+                    .to_string());
                 }
                 if interactive_requested {
-                    let selected =
-                        choose_command(&commands, "Choose a command:")?;
+                    let selected = choose_command(
+                        &commands,
+                        "Choose a command:",
+                    )?;
                     ParsedCommand {
                         descriptor: commands[selected],
                         arguments: &arguments[arguments.len()..],
@@ -1275,7 +1406,8 @@ fn run_in_context_with_notice(
         parsed.arguments,
         host,
     );
-    (parsed.descriptor.handler)(&mut context).map_err(|error| error.to_string())
+    (parsed.descriptor.handler)(&mut context)
+        .map_err(|error| error.to_string())
 }
 
 fn print_startup_notice(notice: Option<&str>) {
@@ -1289,15 +1421,22 @@ fn choose_command(
     prompt: &str,
 ) -> Result<usize, String> {
     if commands.is_empty() {
-        return Err(String::from("no commands are available in this context"));
+        return Err(String::from(
+            "no commands are available in this context",
+        ));
     }
     let labels = commands
         .iter()
         .map(|command| {
-            alloc::format!("{} — {}", command.name, command.description)
+            alloc::format!(
+                "{} — {}",
+                command.name,
+                command.description
+            )
         })
         .collect::<Vec<String>>();
-    let options = labels.iter().map(String::as_str).collect::<Vec<_>>();
+    let options =
+        labels.iter().map(String::as_str).collect::<Vec<_>>();
     terminal::select(prompt, &options, 0)
 }
 
@@ -1308,16 +1447,22 @@ fn selected_profile(
     let mut selected = None;
     let mut interactive = false;
     while let Some(argument) = arguments.get(index) {
-        if let Some(value) = argument.strip_prefix("--profile=") {
+        if let Some(value) = argument.strip_prefix("--profile=")
+        {
             if value.is_empty() {
-                return Err(String::from("`--profile=` needs a profile name"));
+                return Err(String::from(
+                    "`--profile=` needs a profile name",
+                ));
             }
             selected = Some(value.to_string());
             index += 1;
         } else if argument == "--profile" {
-            let value = arguments.get(index + 1).ok_or_else(|| {
-                String::from("`--profile` needs a profile name")
-            })?;
+            let value =
+                arguments.get(index + 1).ok_or_else(|| {
+                    String::from(
+                        "`--profile` needs a profile name",
+                    )
+                })?;
             selected = Some(value.clone());
             index += 2;
         } else if matches!(
@@ -1335,14 +1480,19 @@ fn selected_profile(
 
 impl Profiles {
     /// Create a profile set and verify unique IDs and aliases.
-    pub fn new(entries: &'static [Profile]) -> Result<Self, RegistryError> {
+    pub fn new(
+        entries: &'static [Profile],
+    ) -> Result<Self, RegistryError> {
         for (index, profile) in entries.iter().enumerate() {
             if entries[..index].iter().any(|previous| {
                 previous.id == profile.id
-                    || previous
-                        .launch_aliases
-                        .iter()
-                        .any(|alias| profile.launch_aliases.contains(alias))
+                    || previous.launch_aliases.iter().any(
+                        |alias| {
+                            profile
+                                .launch_aliases
+                                .contains(alias)
+                        },
+                    )
             }) {
                 return Err(RegistryError::DuplicatePath(
                     profile.id.to_string(),
@@ -1365,12 +1515,16 @@ impl Profiles {
                         .iter()
                         .find(|profile| {
                             profile.binary_name == name
-                                || profile.launch_aliases.contains(&name)
+                                || profile
+                                    .launch_aliases
+                                    .contains(&name)
                         })
                         .map(|profile| profile.id)
                 })
             })
-            .or_else(|| self.entries.first().map(|profile| profile.id))
+            .or_else(|| {
+                self.entries.first().map(|profile| profile.id)
+            })
             .ok_or_else(|| {
                 RegistryError::UnknownProfile(String::from(
                     "no profiles are configured",
@@ -1379,7 +1533,11 @@ impl Profiles {
         self.entries
             .iter()
             .find(|profile| profile.id == selected)
-            .ok_or_else(|| RegistryError::UnknownProfile(selected.to_string()))
+            .ok_or_else(|| {
+                RegistryError::UnknownProfile(
+                    selected.to_string(),
+                )
+            })
     }
 }
 

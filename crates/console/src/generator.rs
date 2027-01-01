@@ -17,13 +17,16 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 
 /// Normalize a one-argument generator name.
-pub fn name(arguments: &[OsString], usage: &str) -> Result<String, String> {
+pub fn name(
+    arguments: &[OsString],
+    usage: &str,
+) -> Result<String, String> {
     if arguments.len() != 1 {
         return Err(String::from(usage));
     }
-    let value = arguments[0]
-        .to_str()
-        .ok_or_else(|| String::from("name must be valid UTF-8"))?;
+    let value = arguments[0].to_str().ok_or_else(|| {
+        String::from("name must be valid UTF-8")
+    })?;
     slugify(value)
 }
 
@@ -33,7 +36,10 @@ pub fn slugify(value: &str) -> Result<String, String> {
     let mut separator = false;
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() {
-            if separator && !slug.is_empty() && !slug.ends_with('_') {
+            if separator
+                && !slug.is_empty()
+                && !slug.ends_with('_')
+            {
                 slug.push('_');
             }
             slug.push((byte as char).to_ascii_lowercase());
@@ -88,7 +94,8 @@ pub fn pascal_case(slug: &str) -> String {
             chars
                 .next()
                 .map(|first| {
-                    first.to_ascii_uppercase().to_string() + chars.as_str()
+                    first.to_ascii_uppercase().to_string()
+                        + chars.as_str()
                 })
                 .unwrap_or_default()
         })
@@ -103,7 +110,8 @@ pub fn project_display_name(slug: &str) -> String {
             chars
                 .next()
                 .map(|first| {
-                    first.to_ascii_uppercase().to_string() + chars.as_str()
+                    first.to_ascii_uppercase().to_string()
+                        + chars.as_str()
                 })
                 .unwrap_or_default()
         })
@@ -129,10 +137,9 @@ fn write_file_with_report(
     let relative = relative.as_ref();
     validate_relative_path(relative)?;
     let path = root.join(relative);
-    fs::create_dir_all(
-        path.parent()
-            .ok_or_else(|| String::from("generated path has no parent"))?,
-    )
+    fs::create_dir_all(path.parent().ok_or_else(|| {
+        String::from("generated path has no parent")
+    })?)
     .map_err(|error| {
         format!("could not create generator directory: {error}")
     })?;
@@ -165,15 +172,18 @@ pub fn register_module(
     module: &str,
 ) -> Result<(), String> {
     let path = root.join(parent).join("mod.rs");
-    fs::create_dir_all(
-        path.parent()
-            .ok_or_else(|| String::from("module path has no parent"))?,
-    )
-    .map_err(|error| format!("could not create module directory: {error}"))?;
+    fs::create_dir_all(path.parent().ok_or_else(|| {
+        String::from("module path has no parent")
+    })?)
+    .map_err(|error| {
+        format!("could not create module directory: {error}")
+    })?;
 
     let mut source = match fs::read_to_string(&path) {
         Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound =>
+        {
             String::from("#![no_implicit_prelude]\n\n")
         }
         Err(error) => {
@@ -222,7 +232,12 @@ pub fn write_templates(
     templates: &[Template<'_>],
     replacements: &[(&str, &str)],
 ) -> Result<(), String> {
-    write_templates_with_report(root, templates, replacements, true)
+    write_templates_with_report(
+        root,
+        templates,
+        replacements,
+        true,
+    )
 }
 
 /// Write supplied templates without printing one line for every generated file.
@@ -231,7 +246,12 @@ pub fn write_templates_quiet(
     templates: &[Template<'_>],
     replacements: &[(&str, &str)],
 ) -> Result<(), String> {
-    write_templates_with_report(root, templates, replacements, false)
+    write_templates_with_report(
+        root,
+        templates,
+        replacements,
+        false,
+    )
 }
 
 fn write_templates_with_report(
@@ -245,7 +265,12 @@ fn write_templates_with_report(
         for (placeholder, value) in replacements {
             contents = contents.replace(placeholder, value);
         }
-        write_file_with_report(root, template.path, &contents, report)?;
+        write_file_with_report(
+            root,
+            template.path,
+            &contents,
+            report,
+        )?;
     }
     Ok(())
 }
@@ -259,7 +284,10 @@ pub fn create_directories<'a>(
         validate_relative_path(Path::new(relative))?;
         let path = root.join(relative);
         fs::create_dir_all(&path).map_err(|error| {
-            format!("could not create `{}`: {error}", path.display())
+            format!(
+                "could not create `{}`: {error}",
+                path.display()
+            )
         })?;
     }
     Ok(())
@@ -267,9 +295,9 @@ pub fn create_directories<'a>(
 
 fn validate_relative_path(path: &Path) -> Result<(), String> {
     if path.as_os_str().is_empty()
-        || path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
+        || path.components().any(|component| {
+            !matches!(component, Component::Normal(_))
+        })
     {
         return Err(format!(
             "generated path must be a safe relative path: `{}`",

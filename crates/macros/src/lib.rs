@@ -26,11 +26,17 @@ use std::string::ToString;
 use std::vec::Vec;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
-use syn::{Expr, ExprArray, ExprLit, ItemConst, ItemFn, Lit, Meta, Token};
+use syn::{
+    Expr, ExprArray, ExprLit, ItemConst, ItemFn, Lit, Meta,
+    Token,
+};
 
 /// Register a compiled command with its declarative metadata.
 #[proc_macro_attribute]
-pub fn command(arguments: TokenStream, item: TokenStream) -> TokenStream {
+pub fn command(
+    arguments: TokenStream,
+    item: TokenStream,
+) -> TokenStream {
     match expand_command(arguments.into(), item.into()) {
         Ok(expanded) => expanded.into(),
         Err(error) => error.into_compile_error().into(),
@@ -51,7 +57,9 @@ pub fn profile_registry(
     }
 }
 
-fn expand_profile_registry(item: TokenStream2) -> syn::Result<TokenStream2> {
+fn expand_profile_registry(
+    item: TokenStream2,
+) -> syn::Result<TokenStream2> {
     let declaration: ItemConst = syn::parse2(item)?;
     if declaration.ident != "PROFILES" {
         return Err(syn::Error::new_spanned(
@@ -99,14 +107,31 @@ fn expand_command(
             })?
             .to_string();
         match key.as_str() {
-            "name" => name = Some(literal_string(&value.value, "name")?),
-            "description" => {
-                description = Some(literal_string(&value.value, "description")?)
+            "name" => {
+                name =
+                    Some(literal_string(&value.value, "name")?)
             }
-            "usage" => usage = Some(literal_string(&value.value, "usage")?),
-            "context" => context = literal_string(&value.value, "context")?,
-            "hidden" => hidden = literal_bool(&value.value, "hidden")?,
-            "aliases" => aliases = literal_strings(&value.value, "aliases")?,
+            "description" => {
+                description = Some(literal_string(
+                    &value.value,
+                    "description",
+                )?)
+            }
+            "usage" => {
+                usage =
+                    Some(literal_string(&value.value, "usage")?)
+            }
+            "context" => {
+                context =
+                    literal_string(&value.value, "context")?
+            }
+            "hidden" => {
+                hidden = literal_bool(&value.value, "hidden")?
+            }
+            "aliases" => {
+                aliases =
+                    literal_strings(&value.value, "aliases")?
+            }
             _ => {
                 return Err(syn::Error::new_spanned(
                     value.path,
@@ -136,7 +161,9 @@ fn expand_command(
     }
     let alias_literals = aliases.iter();
     let usage_expression = match usage {
-        Some(usage) => quote!(::core::option::Option::Some(#usage)),
+        Some(usage) => {
+            quote!(::core::option::Option::Some(#usage))
+        }
         None => quote!(::core::option::Option::None),
     };
     let console = console_path();
@@ -159,7 +186,10 @@ fn expand_command(
     Ok(expanded)
 }
 
-fn literal_string(expression: &Expr, name: &str) -> syn::Result<String> {
+fn literal_string(
+    expression: &Expr,
+    name: &str,
+) -> syn::Result<String> {
     match expression {
         Expr::Lit(ExprLit {
             lit: Lit::Str(value),
@@ -172,7 +202,10 @@ fn literal_string(expression: &Expr, name: &str) -> syn::Result<String> {
     }
 }
 
-fn literal_bool(expression: &Expr, name: &str) -> syn::Result<bool> {
+fn literal_bool(
+    expression: &Expr,
+    name: &str,
+) -> syn::Result<bool> {
     match expression {
         Expr::Lit(ExprLit {
             lit: Lit::Bool(value),
@@ -185,11 +218,16 @@ fn literal_bool(expression: &Expr, name: &str) -> syn::Result<bool> {
     }
 }
 
-fn literal_strings(expression: &Expr, name: &str) -> syn::Result<Vec<String>> {
+fn literal_strings(
+    expression: &Expr,
+    name: &str,
+) -> syn::Result<Vec<String>> {
     let Expr::Array(ExprArray { elems, .. }) = expression else {
         return Err(syn::Error::new_spanned(
             expression,
-            ::std::format!("`{name}` must be an array of string literals"),
+            ::std::format!(
+                "`{name}` must be an array of string literals"
+            ),
         ));
     };
     elems
@@ -202,13 +240,15 @@ fn console_path() -> TokenStream2 {
     match crate_name("feluqa-console") {
         Ok(FoundCrate::Itself) => quote!(::feluqa_console),
         Ok(FoundCrate::Name(name)) => {
-            let identifier = Ident::new(&name, Span::call_site());
+            let identifier =
+                Ident::new(&name, Span::call_site());
             quote!(::#identifier)
         }
         Err(_) => match crate_name("feluqa") {
             Ok(FoundCrate::Itself) => quote!(crate::console),
             Ok(FoundCrate::Name(name)) => {
-                let identifier = Ident::new(&name, Span::call_site());
+                let identifier =
+                    Ident::new(&name, Span::call_site());
                 quote!(::#identifier::console)
             }
             Err(_) => quote!(::feluqa_console),

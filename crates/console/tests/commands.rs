@@ -12,7 +12,8 @@ extern crate core;
 extern crate feluqa_console as console;
 extern crate std;
 use console::{
-    CommandContext, CommandRegistry, CommandResult, parse_in_context,
+    CommandContext, CommandRegistry, CommandResult,
+    parse_in_context,
 };
 
 mod __feluqa_command_4_demo_greet {
@@ -54,10 +55,14 @@ fn registers_and_dispatches_alias() {
     let registry = CommandRegistry::discover().unwrap();
     let arguments = ["hello".to_owned(), "world".to_owned()];
     let parsed =
-        parse_in_context(&registry, "demo", &arguments, "any").unwrap();
+        parse_in_context(&registry, "demo", &arguments, "any")
+            .unwrap();
     let mut output = String::new();
-    let mut context =
-        CommandContext::new("demo", parsed.arguments, &mut output);
+    let mut context = CommandContext::new(
+        "demo",
+        parsed.arguments,
+        &mut output,
+    );
     (parsed.descriptor.handler)(&mut context).unwrap();
     assert_eq!(output, "world");
 }

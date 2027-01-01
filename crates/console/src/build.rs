@@ -54,7 +54,10 @@ pub fn compile_profiles_from_source(
             .ok_or("CARGO_MANIFEST_DIR is missing")?,
     );
     let profile_source = manifest.join(profile_source);
-    println!("cargo:rerun-if-changed={}", profile_source.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        profile_source.display()
+    );
     let contents = fs::read_to_string(&profile_source).map_err(|error| {
         std::format!(
             "could not read profile declarations `{}`: {error}",
@@ -65,21 +68,29 @@ pub fn compile_profiles_from_source(
     compile_profile_sources(source_root, &profiles)
 }
 
-fn profile_specs(contents: &str) -> Result<Vec<(String, String)>, String> {
+fn profile_specs(
+    contents: &str,
+) -> Result<Vec<(String, String)>, String> {
     use crate::syn;
-    use crate::syn::{Expr, ExprLit, ExprStruct, Item, Lit, Member};
+    use crate::syn::{
+        Expr, ExprLit, ExprStruct, Item, Lit, Member,
+    };
 
-    let syntax =
-        syn::parse_file(contents).map_err(|error| error.to_string())?;
+    let syntax = syn::parse_file(contents)
+        .map_err(|error| error.to_string())?;
     let declaration = syntax
         .items
         .iter()
         .find_map(|item| match item {
-            Item::Const(item) if item.ident == "PROFILES" => Some(item),
+            Item::Const(item) if item.ident == "PROFILES" => {
+                Some(item)
+            }
             _ => None,
         })
         .ok_or_else(|| {
-            String::from("entrypoint must declare `const PROFILES`")
+            String::from(
+                "entrypoint must declare `const PROFILES`",
+            )
         })?;
     let array = match &*declaration.expr {
         Expr::Reference(reference) => &*reference.expr,
@@ -92,7 +103,8 @@ fn profile_specs(contents: &str) -> Result<Vec<(String, String)>, String> {
     };
     let mut profiles = Vec::new();
     for entry in &array.elems {
-        let Expr::Struct(ExprStruct { fields, .. }) = entry else {
+        let Expr::Struct(ExprStruct { fields, .. }) = entry
+        else {
             return Err(String::from(
                 "each `PROFILES` entry must be a Profile struct",
             ));
@@ -112,7 +124,9 @@ fn profile_specs(contents: &str) -> Result<Vec<(String, String)>, String> {
             };
             match name.to_string().as_str() {
                 "id" => id = Some(value.value()),
-                "commands_directory" => directory = Some(value.value()),
+                "commands_directory" => {
+                    directory = Some(value.value())
+                }
                 _ => {}
             }
         }
@@ -140,9 +154,10 @@ fn compile_profile_sources(
             .ok_or("CARGO_MANIFEST_DIR is missing")?,
     );
     let root = manifest.join(source_root);
-    let output =
-        PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is missing")?)
-            .join("profile_commands.rs");
+    let output = PathBuf::from(
+        env::var_os("OUT_DIR").ok_or("OUT_DIR is missing")?,
+    )
+    .join("profile_commands.rs");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut source = String::new();
     let mut visited = Vec::new();
@@ -175,14 +190,20 @@ fn compile_profile_sources(
             continue;
         }
         visited.push(profile_directory.clone());
-        println!("cargo:rerun-if-changed={}", profile_directory.display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            profile_directory.display()
+        );
         let mut files = Vec::new();
         collect(&profile_directory, &mut files)?;
         files.sort();
         let profile_module = profile_support_name(profile_id);
         let mut runtime_modules = Vec::new();
         for file in files {
-            println!("cargo:rerun-if-changed={}", file.display());
+            println!(
+                "cargo:rerun-if-changed={}",
+                file.display()
+            );
             let contents = fs::read_to_string(&file).map_err(|error| {
                 std::format!(
                     "could not read command source `{}`: {error}",
@@ -190,7 +211,8 @@ fn compile_profile_sources(
                 )
             })?;
             if !has_command(&contents)? {
-                if file.parent() == Some(profile_directory.as_path())
+                if file.parent()
+                    == Some(profile_directory.as_path())
                     && file.file_stem().is_some()
                 {
                     runtime_modules.push((
@@ -208,9 +230,14 @@ fn compile_profile_sources(
             let command_relative = file
                 .strip_prefix(&profile_directory)
                 .map_err(|error| error.to_string())?;
-            let module = module_name(profile_id, command_relative);
-            std::writeln!(&mut source, "#[path = {:?}] mod {module};", file)
-                .map_err(|error| error.to_string())?;
+            let module =
+                module_name(profile_id, command_relative);
+            std::writeln!(
+                &mut source,
+                "#[path = {:?}] mod {module};",
+                file
+            )
+            .map_err(|error| error.to_string())?;
         }
         if !runtime_modules.is_empty() {
             let mut module_source = String::new();
@@ -232,12 +259,18 @@ fn compile_profile_sources(
     fs::write(output, source).map_err(|error| error.to_string())
 }
 
-fn collect(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+fn collect(
+    directory: &Path,
+    files: &mut Vec<PathBuf>,
+) -> Result<(), String> {
     if !directory.exists() {
         return Ok(());
     }
-    for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
-        let path = entry.map_err(|error| error.to_string())?.path();
+    for entry in fs::read_dir(directory)
+        .map_err(|error| error.to_string())?
+    {
+        let path =
+            entry.map_err(|error| error.to_string())?.path();
         if path.is_dir() {
             collect(&path, files)?;
         } else if path.extension() == Some(OsStr::new("rs")) {
@@ -260,7 +293,9 @@ fn module_name(profile: &str, path: &Path) -> String {
     }
     for component in path.components() {
         name.push('_');
-        for character in component.as_os_str().to_string_lossy().chars() {
+        for character in
+            component.as_os_str().to_string_lossy().chars()
+        {
             name.push(if character.is_ascii_alphanumeric() {
                 character.to_ascii_lowercase()
             } else {
@@ -284,18 +319,16 @@ fn profile_support_name(profile: &str) -> String {
 }
 
 fn has_command(contents: &str) -> Result<bool, String> {
-    let syntax =
-        crate::syn::parse_file(contents).map_err(|error| error.to_string())?;
+    let syntax = crate::syn::parse_file(contents)
+        .map_err(|error| error.to_string())?;
     Ok(syntax.items.iter().any(|item| {
         let crate::syn::Item::Fn(function) = item else {
             return false;
         };
         function.attrs.iter().any(|attribute| {
-            attribute
-                .path()
-                .segments
-                .last()
-                .is_some_and(|segment| segment.ident == "command")
+            attribute.path().segments.last().is_some_and(
+                |segment| segment.ident == "command",
+            )
         })
     }))
 }
@@ -313,6 +346,9 @@ mod tests {
         ] {
             ::std::assert!(has_command(source).unwrap());
         }
-        ::std::assert!(!has_command("// #[command]\nfn helper() {}").unwrap());
+        ::std::assert!(
+            !has_command("// #[command]\nfn helper() {}")
+                .unwrap()
+        );
     }
 }

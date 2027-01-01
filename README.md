@@ -50,5 +50,5 @@ private platform definitions.
 ## Verification
 
 ```sh
-cargo test --workspace --all-features
+cargo test --manifest-path crates/Cargo.toml --workspace --all-features
 ```

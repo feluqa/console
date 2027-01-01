@@ -15,7 +15,8 @@ use crate::std::string::{String, ToString};
 use crate::std::vec::Vec;
 use crate::std::{eprint, matches, print, println, vec, write};
 
-static PREVIOUS_STATUS_BLOCK: AtomicBool = AtomicBool::new(false);
+static PREVIOUS_STATUS_BLOCK: AtomicBool =
+    AtomicBool::new(false);
 
 /// ANSI style used by Feluqa Console output.
 #[derive(Clone, Copy)]
@@ -102,15 +103,23 @@ pub fn paint(value: &str, color: Color) -> String {
 }
 
 /// Format a status message with a blank line before and after it.
-pub fn status_block(message: &str, style: OutputStyle) -> String {
+pub fn status_block(
+    message: &str,
+    style: OutputStyle,
+) -> String {
     let label = match style {
         OutputStyle::Info => "INFO",
         OutputStyle::Success => "SUCCESS",
         OutputStyle::Warning => "WARNING",
         OutputStyle::Error => "ERROR",
-        OutputStyle::Plain => return crate::std::format!("{message}\n"),
+        OutputStyle::Plain => {
+            return crate::std::format!("{message}\n");
+        }
     };
-    crate::std::format!("\n{}  {message}\n\n", badge(label, style))
+    crate::std::format!(
+        "\n{}  {message}\n\n",
+        badge(label, style)
+    )
 }
 
 /// Return a colored label with a contrasting background.
@@ -140,7 +149,8 @@ pub fn echo(message: &str, style: OutputStyle) {
     match label {
         Some(_) => emit_status(message, style, false),
         None => {
-            PREVIOUS_STATUS_BLOCK.store(false, Ordering::Relaxed);
+            PREVIOUS_STATUS_BLOCK
+                .store(false, Ordering::Relaxed);
             println!("{message}");
         }
     }
@@ -148,11 +158,12 @@ pub fn echo(message: &str, style: OutputStyle) {
 
 fn emit_status(message: &str, style: OutputStyle, stderr: bool) {
     let block = status_block(message, style);
-    let rendered = if PREVIOUS_STATUS_BLOCK.swap(true, Ordering::Relaxed) {
-        block.strip_prefix('\n').unwrap_or(&block)
-    } else {
-        block.as_str()
-    };
+    let rendered =
+        if PREVIOUS_STATUS_BLOCK.swap(true, Ordering::Relaxed) {
+            block.strip_prefix('\n').unwrap_or(&block)
+        } else {
+            block.as_str()
+        };
     if stderr {
         eprint!("{rendered}");
         let _ = io::stderr().flush();
@@ -189,7 +200,8 @@ pub fn command_entry(name: &str, description: &str) -> String {
     let width = columns().saturating_sub(2);
     let name_width = name.chars().count() + 2;
     let description_width = description.chars().count();
-    let dots = width.saturating_sub(name_width + description_width + 2);
+    let dots =
+        width.saturating_sub(name_width + description_width + 2);
     if dots >= 3 {
         return crate::std::format!(
             "  {} {} {}",
@@ -199,11 +211,18 @@ pub fn command_entry(name: &str, description: &str) -> String {
         );
     }
 
-    let wrapped = wrap(description, width.saturating_sub(6).max(10));
+    let wrapped =
+        wrap(description, width.saturating_sub(6).max(10));
     let mut lines = Vec::with_capacity(wrapped.len() + 1);
-    lines.push(crate::std::format!("  {}", paint(name, Color::Cyan)));
+    lines.push(crate::std::format!(
+        "  {}",
+        paint(name, Color::Cyan)
+    ));
     lines.extend(wrapped.into_iter().map(|line| {
-        crate::std::format!("      {}", paint(&line, Color::Muted))
+        crate::std::format!(
+            "      {}",
+            paint(&line, Color::Muted)
+        )
     }));
     lines.join("\n")
 }
@@ -232,8 +251,11 @@ fn wrap(value: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in value.split_whitespace() {
-        let added = word.chars().count() + if line.is_empty() { 0 } else { 1 };
-        if !line.is_empty() && line.chars().count() + added > width {
+        let added = word.chars().count()
+            + if line.is_empty() { 0 } else { 1 };
+        if !line.is_empty()
+            && line.chars().count() + added > width
+        {
             lines.push(line);
             line = String::new();
         }
@@ -276,7 +298,12 @@ pub fn callout(label: &str, content: &str) {
         paint(label, Color::Accent),
         paint(
             &"─".repeat(
-                width.min(label.chars().count().max(content.chars().count()))
+                width.min(
+                    label
+                        .chars()
+                        .count()
+                        .max(content.chars().count())
+                )
             ),
             Color::Muted
         )
@@ -300,7 +327,11 @@ pub fn text(
         if hint.is_empty() {
             String::new()
         } else {
-            crate::std::format!("{}{}", paint(hint, Color::Muted), ")")
+            crate::std::format!(
+                "{}{}",
+                paint(hint, Color::Muted),
+                ")"
+            )
         }
     );
     if !fallback.is_empty() {
@@ -324,10 +355,16 @@ pub fn text(
 }
 
 /// Ask a yes/no question.
-pub fn confirm(label: &str, default: bool) -> Result<bool, String> {
+pub fn confirm(
+    label: &str,
+    default: bool,
+) -> Result<bool, String> {
     let marker = if default { "Y/n" } else { "y/N" };
     let answer = text(
-        &crate::std::format!("{label} [{}]", paint(marker, Color::Muted)),
+        &crate::std::format!(
+            "{label} [{}]",
+            paint(marker, Color::Muted)
+        ),
         None,
         None,
         false,
@@ -347,7 +384,9 @@ pub fn select(
     default: usize,
 ) -> Result<usize, String> {
     if options.is_empty() {
-        return Err(String::from("select requires at least one option"));
+        return Err(String::from(
+            "select requires at least one option",
+        ));
     }
     if default >= options.len() {
         return Err(String::from(
@@ -361,7 +400,10 @@ pub fn select(
     for (index, option) in options.iter().enumerate() {
         println!(
             "  {}  {option}",
-            paint(&crate::std::format!("{}.", index + 1), Color::Cyan)
+            paint(
+                &crate::std::format!("{}.", index + 1),
+                Color::Cyan
+            )
         );
     }
     let answer = text(
@@ -370,10 +412,13 @@ pub fn select(
         Some(&crate::std::format!("{}", default + 1)),
         true,
     )?;
-    let selected =
-        answer.parse::<usize>().map_err(|error| error.to_string())?;
+    let selected = answer
+        .parse::<usize>()
+        .map_err(|error| error.to_string())?;
     if selected == 0 || selected > options.len() {
-        return Err(String::from("choice is outside the available range"));
+        return Err(String::from(
+            "choice is outside the available range",
+        ));
     }
     Ok(selected - 1)
 }
@@ -385,7 +430,9 @@ pub fn multiselect(
     defaults: &[usize],
 ) -> Result<Vec<usize>, String> {
     if options.is_empty() {
-        return Err(String::from("multiselect requires at least one option"));
+        return Err(String::from(
+            "multiselect requires at least one option",
+        ));
     }
     if !cursor_controls_enabled() {
         return Err(String::from(
@@ -403,15 +450,19 @@ pub fn multiselect(
             *value = true;
         }
     }
-    let _cursor = interactive_choices(label, options, 0, &mut selected, true)?;
+    let _cursor = interactive_choices(
+        label,
+        options,
+        0,
+        &mut selected,
+        true,
+    )?;
     Ok(selected
         .iter()
         .enumerate()
-        .filter_map(
-            |(index, is_selected)| {
-                if *is_selected { Some(index) } else { None }
-            },
-        )
+        .filter_map(|(index, is_selected)| {
+            if *is_selected { Some(index) } else { None }
+        })
         .collect())
 }
 
@@ -444,7 +495,9 @@ fn interactive_choices(
     use crate::crossterm::event::{
         self, Event, KeyCode, KeyEventKind, KeyModifiers,
     };
-    use crate::crossterm::terminal::{Clear, ClearType, enable_raw_mode};
+    use crate::crossterm::terminal::{
+        Clear, ClearType, enable_raw_mode,
+    };
     use crate::std::io::stdout;
     use crate::std::sync::Arc;
     use crate::std::sync::atomic::{AtomicUsize, Ordering};
@@ -454,36 +507,59 @@ fn interactive_choices(
     enable_raw_mode().map_err(|error| error.to_string())?;
     let _raw_mode = RawMode;
     let interrupted = Arc::new(AtomicUsize::new(0));
-    signals.register(crate::signal_hook::consts::SIGINT, &interrupted, 130)?;
-    signals.register(crate::signal_hook::consts::SIGTERM, &interrupted, 143)?;
+    signals.register(
+        crate::signal_hook::consts::SIGINT,
+        &interrupted,
+        130,
+    )?;
+    signals.register(
+        crate::signal_hook::consts::SIGTERM,
+        &interrupted,
+        143,
+    )?;
     let mut output = stdout();
-    draw_choices(&mut output, label, options, cursor, selected, multiple)
-        .map_err(|error| error.to_string())?;
+    draw_choices(
+        &mut output,
+        label,
+        options,
+        cursor,
+        selected,
+        multiple,
+    )
+    .map_err(|error| error.to_string())?;
     loop {
         let exit_status = interrupted.load(Ordering::SeqCst);
         if exit_status != 0 {
-            finish_choices(&mut output).map_err(|error| error.to_string())?;
+            finish_choices(&mut output)
+                .map_err(|error| error.to_string())?;
             return Err(if exit_status == 130 {
                 String::from("interrupted")
             } else {
                 String::from("terminated")
             });
         }
-        if !event::poll(Duration::from_millis(100)).map_err(|error| {
-            if error.kind() == crate::std::io::ErrorKind::Interrupted {
-                if interrupted.load(Ordering::SeqCst) == 143 {
-                    String::from("terminated")
+        if !event::poll(Duration::from_millis(100)).map_err(
+            |error| {
+                if error.kind()
+                    == crate::std::io::ErrorKind::Interrupted
+                {
+                    if interrupted.load(Ordering::SeqCst) == 143
+                    {
+                        String::from("terminated")
+                    } else {
+                        String::from("interrupted")
+                    }
                 } else {
-                    String::from("interrupted")
+                    error.to_string()
                 }
-            } else {
-                error.to_string()
-            }
-        })? {
+            },
+        )? {
             continue;
         }
         match event::read().map_err(|error| {
-            if error.kind() == crate::std::io::ErrorKind::Interrupted {
+            if error.kind()
+                == crate::std::io::ErrorKind::Interrupted
+            {
                 if interrupted.load(Ordering::SeqCst) == 143 {
                     String::from("terminated")
                 } else {
@@ -500,9 +576,12 @@ fn interactive_choices(
                 ) =>
             {
                 match key.code {
-                    KeyCode::Up => cursor = cursor.saturating_sub(1),
+                    KeyCode::Up => {
+                        cursor = cursor.saturating_sub(1)
+                    }
                     KeyCode::Down => {
-                        cursor = (cursor + 1).min(options.len() - 1)
+                        cursor =
+                            (cursor + 1).min(options.len() - 1)
                     }
                     KeyCode::Home => cursor = 0,
                     KeyCode::End => cursor = options.len() - 1,
@@ -510,8 +589,9 @@ fn interactive_choices(
                         selected[cursor] = !selected[cursor]
                     }
                     KeyCode::Enter => {
-                        finish_choices(&mut output)
-                            .map_err(|error| error.to_string())?;
+                        finish_choices(&mut output).map_err(
+                            |error| error.to_string(),
+                        )?;
                         if multiple {
                             return Ok(cursor);
                         }
@@ -520,31 +600,47 @@ fn interactive_choices(
                         return Ok(cursor);
                     }
                     KeyCode::Esc | KeyCode::Char('q') => {
-                        finish_choices(&mut output)
-                            .map_err(|error| error.to_string())?;
-                        return Err(String::from("selection cancelled"));
+                        finish_choices(&mut output).map_err(
+                            |error| error.to_string(),
+                        )?;
+                        return Err(String::from(
+                            "selection cancelled",
+                        ));
                     }
                     KeyCode::Char('c')
-                        if key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        if key
+                            .modifiers
+                            .contains(KeyModifiers::CONTROL) =>
                     {
-                        finish_choices(&mut output)
-                            .map_err(|error| error.to_string())?;
+                        finish_choices(&mut output).map_err(
+                            |error| error.to_string(),
+                        )?;
                         return Err(String::from("interrupted"));
                     }
                     KeyCode::Char('d')
-                        if key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        if key
+                            .modifiers
+                            .contains(KeyModifiers::CONTROL) =>
                     {
-                        finish_choices(&mut output)
-                            .map_err(|error| error.to_string())?;
-                        return Err(String::from("selection cancelled"));
+                        finish_choices(&mut output).map_err(
+                            |error| error.to_string(),
+                        )?;
+                        return Err(String::from(
+                            "selection cancelled",
+                        ));
                     }
                     KeyCode::Char(value)
-                        if !multiple && value.is_ascii_digit() =>
+                        if !multiple
+                            && value.is_ascii_digit() =>
                     {
-                        let index = value.to_digit(10).unwrap_or(0) as usize;
+                        let index =
+                            value.to_digit(10).unwrap_or(0)
+                                as usize;
                         if index > 0 && index <= options.len() {
                             finish_choices(&mut output)
-                                .map_err(|error| error.to_string())?;
+                                .map_err(|error| {
+                                    error.to_string()
+                                })?;
                             return Ok(index - 1);
                         }
                     }
@@ -553,10 +649,14 @@ fn interactive_choices(
                 output
                     .execute(MoveToColumn(0))
                     .and_then(|stream| {
-                        stream.execute(MoveUp((options.len() + 2) as u16))
+                        stream.execute(MoveUp(
+                            (options.len() + 2) as u16,
+                        ))
                     })
                     .and_then(|stream| {
-                        stream.execute(Clear(ClearType::FromCursorDown))
+                        stream.execute(Clear(
+                            ClearType::FromCursorDown,
+                        ))
                     })
                     .map_err(|error| error.to_string())?;
                 draw_choices(
@@ -573,10 +673,14 @@ fn interactive_choices(
                 output
                     .execute(MoveToColumn(0))
                     .and_then(|stream| {
-                        stream.execute(MoveUp((options.len() + 2) as u16))
+                        stream.execute(MoveUp(
+                            (options.len() + 2) as u16,
+                        ))
                     })
                     .and_then(|stream| {
-                        stream.execute(Clear(ClearType::FromCursorDown))
+                        stream.execute(Clear(
+                            ClearType::FromCursorDown,
+                        ))
                     })
                     .map_err(|error| error.to_string())?;
                 draw_choices(
@@ -604,7 +708,10 @@ fn draw_choices<W: Write>(
 ) -> crate::std::io::Result<()> {
     write!(output, "{}\r\n", paint(label, Color::Accent))?;
     for (index, option) in options.iter().enumerate() {
-        let option = truncate(option, columns().saturating_sub(10).max(10));
+        let option = truncate(
+            option,
+            columns().saturating_sub(10).max(10),
+        );
         let marker = if index == cursor {
             paint("›", Color::Green)
         } else {
@@ -615,7 +722,8 @@ fn draw_choices<W: Write>(
         } else {
             "   "
         };
-        let value = crate::std::format!("  {marker} {check} {option}");
+        let value =
+            crate::std::format!("  {marker} {check} {option}");
         if index == cursor {
             write!(output, "{}", reverse_video(&value))?;
         } else {
@@ -638,7 +746,9 @@ fn draw_choices<W: Write>(
     output.flush()
 }
 
-fn finish_choices<W: Write>(output: &mut W) -> crate::std::io::Result<()> {
+fn finish_choices<W: Write>(
+    output: &mut W,
+) -> crate::std::io::Result<()> {
     output.write_all(b"\r\n")?;
     output.flush()
 }
@@ -704,7 +814,9 @@ impl SignalGuard {
 impl Drop for SignalGuard {
     fn drop(&mut self) {
         for signal in self.0.drain(..) {
-            let _ = crate::signal_hook::low_level::unregister(signal);
+            let _ = crate::signal_hook::low_level::unregister(
+                signal,
+            );
         }
     }
 }
@@ -715,7 +827,10 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) {
     println!("{}", paint(&heading, Color::Accent));
     println!(
         "{}",
-        paint(&"─".repeat(heading.chars().count()), Color::Muted)
+        paint(
+            &"─".repeat(heading.chars().count()),
+            Color::Muted
+        )
     );
     for row in rows {
         println!("{}", row.join("  |  "));
