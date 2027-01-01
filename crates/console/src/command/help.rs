@@ -406,7 +406,10 @@ impl CommandRegistry {
         let mut options = Vec::new();
         for (label, description) in [
             ("-h, --help", "Print help"),
-            ("--agent", "Print the command catalogue"),
+            (
+                "--agent",
+                "Agent mode or command catalogue",
+            ),
             ("-i, --interactive", "Choose a command"),
             ("--profile <name>", "Select a profile"),
         ]
@@ -455,6 +458,15 @@ impl CommandRegistry {
             profile.binary_name
         )
         .map_err(io_error)?;
+        writeln!(
+            output,
+            "Global options: --agent --help"
+        )
+        .map_err(io_error)?;
+        for (flag, description) in profile.options {
+            writeln!(output, "  {flag}: {description}")
+                .map_err(io_error)?;
+        }
         for command in self.commands_in_context(
             profile.id, false, context,
         ) {

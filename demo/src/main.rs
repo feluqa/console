@@ -35,6 +35,7 @@ const PROFILES: &[Profile] = &[Profile {
             )
         )
     }),
+    welcome: None,
     options: &[],
     examples: &["hello", "add 2 3", "prompts"],
     footer: None,

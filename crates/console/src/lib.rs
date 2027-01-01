@@ -39,7 +39,8 @@ mod tooling;
 pub use application::ConsoleHostDescriptor;
 pub(crate) use application::Profiles;
 pub use application::{
-    ConsoleHost, MakeConsole, Profile,
+    ConsoleHost, MakeConsole, Profile, Welcome,
+    WelcomeAction,
 };
 /// Register a product's declared console profiles.
 pub mod profile {
@@ -59,11 +60,11 @@ pub use terminal::stepper::{Step, Stepper};
 pub use tooling::build;
 
 pub use terminal::{
-    Color, Confirm, Input, MultiSelect, OutputStyle,
-    Select, TextInput, blank_line, callout,
-    colors_enabled, columns, echo, error, info, input,
-    interactive, output, paint, success, table,
-    warning,
+    Color, Confirm, Input, Mode, MultiSelect,
+    OutputStyle, Select, TextInput, blank_line,
+    callout, colors_enabled, columns, echo, error,
+    info, input, interactive, mode, output, paint,
+    success, table, warning,
 };
 
 #[cfg(feature = "graphics")]

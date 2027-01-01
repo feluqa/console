@@ -187,3 +187,19 @@ fn command_requirements_are_scoped() {
             .contains("requires: git")
     );
 }
+
+/// Agents receive complete commands without a prompt.
+#[test]
+fn agent_mode_has_a_plain_catalogue() {
+    let (code, output, error) = run(&["--agent"]);
+    assert_eq!(code, 0);
+    assert!(error.is_empty());
+    assert!(output.contains("command catalogue"));
+    assert!(output.contains("demo add"));
+    assert!(output.contains("<left>"));
+    let (code, _, error) = run(&["--agent", "prompts"]);
+    assert_eq!(code, 2);
+    assert!(
+        error.contains("Interactive terminal required")
+    );
+}

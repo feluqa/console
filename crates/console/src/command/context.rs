@@ -17,6 +17,7 @@ pub type CommandResult = Result<(), Error>;
 /// Arguments passed to a compiled console command.
 pub struct CommandContext<'a> {
     profile: &'a str,
+    pub(crate) from_welcome: bool,
     command_context: &'a str,
     context_notice: Option<&'static str>,
     arguments: &'a [String],
@@ -37,6 +38,7 @@ impl<'a> CommandContext<'a> {
     ) -> Self {
         Self {
             profile,
+            from_welcome: false,
             command_context,
             context_notice,
             arguments,
@@ -48,6 +50,11 @@ impl<'a> CommandContext<'a> {
     /// Selected console profile.
     pub fn profile(&self) -> &str {
         self.profile
+    }
+
+    /// Whether the user chose this command on the welcome screen.
+    pub fn from_welcome(&self) -> bool {
+        self.from_welcome
     }
 
     /// Product-defined context label, such as `global`,

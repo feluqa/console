@@ -7,6 +7,7 @@
 //! Exercise actual prompts in a Linux pseudo-terminal.
 
 extern crate std;
+use ::std::convert::From;
 use ::std::io::{Read, Write};
 use ::std::iter::{Extend, Iterator};
 use ::std::process::{Command, Stdio};
@@ -49,7 +50,11 @@ fn wait_for(
 }
 
 /// Send keystrokes using the system PTY test harness.
-fn exercise(cancel: bool, unicode: bool) -> Vec<u8> {
+fn exercise(
+    cancel: bool,
+    unicode: bool,
+    resize: bool,
+) -> Vec<u8> {
     // `script` only provides the test's controlling
     // TTY.
     // The actual interactive program is the Rust
@@ -63,7 +68,7 @@ fn exercise(cancel: bool, unicode: bool) -> Vec<u8> {
     let mut child = command
         .args([
             "-qefc",
-            "exec \"$FELUQA_TEST_DEMO\" prompts",
+            "printf 'PTY:%s\\n' \"$(tty)\"; stty cols 80 rows 40; exec \"$FELUQA_TEST_DEMO\" prompts",
             "/dev/null",
         ])
         .env(
@@ -110,12 +115,55 @@ fn exercise(cancel: bool, unicode: bool) -> Vec<u8> {
         &mut transcript,
         b"Product name",
     );
-    writer
-        .write_all(b"Alice\r")
-        .expect("Type name");
-    writer
-        .flush()
-        .expect("Flush input");
+    if resize {
+        let text =
+            ::std::string::String::from_utf8_lossy(
+                &transcript,
+            );
+        let device = text
+            .lines()
+            .find_map(|line| line.strip_prefix("PTY:"))
+            .expect("PTY device")
+            .trim();
+        assert!(device.starts_with("/dev/pts/"));
+        let device =
+            ::std::string::String::from(device);
+        writer
+            .write_all(b"Alice")
+            .expect("Type name");
+        writer
+            .flush()
+            .expect("Flush input");
+        wait_for(&receiver, &mut transcript, b"Alice");
+        let status = Command::new("stty")
+            .args(["-F", &device, "cols", "34"])
+            .status()
+            .expect("Resize live terminal");
+        assert!(status.success());
+        let mut resized = Vec::new();
+        let border =
+            ::std::format!("+{}+", "-".repeat(31));
+        wait_for(
+            &receiver,
+            &mut resized,
+            border.as_bytes(),
+        );
+        assert!(contains(&resized, b"Alice"));
+        transcript.extend(resized);
+        writer
+            .write_all(b"\r")
+            .expect("Submit name");
+        writer
+            .flush()
+            .expect("Flush input");
+    } else {
+        writer
+            .write_all(b"Alice\r")
+            .expect("Type name");
+        writer
+            .flush()
+            .expect("Flush input");
+    }
     wait_for(
         &receiver,
         &mut transcript,
@@ -190,7 +238,7 @@ fn exercise(cancel: bool, unicode: bool) -> Vec<u8> {
 /// Disabled choices never receive focus or submission.
 #[test]
 fn disabled_options_are_not_selectable() {
-    let data = exercise(false, false);
+    let data = exercise(false, false, false);
     assert!(contains(
         &data,
         b"(-) Desktop (coming soon)"
@@ -235,7 +283,7 @@ fn disabled_options_are_not_selectable() {
 /// A cancelled prompt prints only one ASCII diagnostic.
 #[test]
 fn cancellation_is_rendered_once() {
-    let data = exercise(true, false);
+    let data = exercise(true, false, false);
     assert_eq!(
         data.windows(9)
             .filter(|window| *window == b"Cancelled")
@@ -251,7 +299,7 @@ fn cancellation_is_rendered_once() {
 /// The Unicode palette connects the same components.
 #[test]
 fn rounded_frames_share_the_connecting_rail() {
-    let data = exercise(false, true);
+    let data = exercise(false, true, false);
     let rail =
         "\x1b[1B\r\u{2502}\r\n\x1b[?25l".as_bytes();
     assert_eq!(
@@ -275,4 +323,14 @@ fn rounded_frames_share_the_connecting_rail() {
         1
     );
     assert!(contains(&data, "\u{2570}".as_bytes()));
+}
+
+/// Narrowing an active field retains its typed value.
+#[test]
+fn live_resize_preserves_input() {
+    let data = exercise(false, false, true);
+    assert!(
+        contains(&data, b"Alice: CLI")
+            || contains(&data, b"Alice: Web")
+    );
 }

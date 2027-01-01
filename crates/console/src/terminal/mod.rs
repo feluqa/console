@@ -65,9 +65,52 @@ pub enum OutputStyle {
     Plain,
 }
 
+/// Interaction policy selected when a console starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Interactive menus and visual presentation.
+    Human,
+    /// Explicit arguments and plain output.
+    Agent,
+}
+
+static AGENT: ::std::sync::atomic::AtomicBool =
+    ::std::sync::atomic::AtomicBool::new(false);
+
+/// Read the current interaction policy.
+pub fn mode() -> Mode {
+    if AGENT
+        .load(::std::sync::atomic::Ordering::Relaxed)
+    {
+        Mode::Agent
+    } else {
+        Mode::Human
+    }
+}
+
+/// Restore the previous policy when a console exits.
+pub(crate) struct ModeGuard(bool);
+
+impl ::std::ops::Drop for ModeGuard {
+    fn drop(&mut self) {
+        AGENT.store(
+            self.0,
+            ::std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+}
+
+pub(crate) fn use_mode(mode: Mode) -> ModeGuard {
+    ModeGuard(AGENT.swap(
+        mode == Mode::Agent,
+        ::std::sync::atomic::Ordering::Relaxed,
+    ))
+}
+
 /// Whether stdin and stdout are interactive terminals.
 pub fn interactive() -> bool {
-    io::stdin().is_terminal()
+    mode() == Mode::Human
+        && io::stdin().is_terminal()
         && io::stderr().is_terminal()
         && !ci()
 }
@@ -98,7 +141,8 @@ pub fn colors_enabled() -> bool {
 
 /// Determine color independently for each stream.
 pub(crate) fn colors(terminal: bool) -> bool {
-    terminal
+    mode() == Mode::Human
+        && terminal
         && !ci()
         && !crate::std::env::var_os("NO_COLOR")
             .is_some_and(|value| !value.is_empty())

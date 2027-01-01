@@ -1,13 +1,142 @@
 //! Console profiles and executable selection.
 
-use crate::RegistryError;
+use crate::{
+    CommandRegistry, Error, RegistryError,
+    parse_in_context, terminal,
+};
 use ::alloc::string::{String, ToString};
 use ::alloc::vec::Vec;
 use ::core::clone::Clone;
 use ::core::convert::From;
 use ::core::iter::{self, Iterator};
-use ::core::option::Option::{self};
+#[cfg(feature = "graphics")]
+use ::core::option::Option::Some;
+use ::core::option::Option::{self, None};
 use ::core::result::Result::{self, Err, Ok};
+
+/// A human-readable shortcut to a real command.
+#[derive(Clone, Copy, Debug)]
+pub struct WelcomeAction {
+    /// Text displayed in the welcome menu.
+    pub label: &'static str,
+    /// Command path and arguments, without the executable.
+    pub command: &'static str,
+}
+
+/// Declarative interactive welcome content.
+#[derive(Clone, Copy, Debug)]
+pub struct Welcome {
+    /// Embedded PNG, when available.
+    pub image: Option<&'static [u8]>,
+    /// Product title.
+    pub title: &'static str,
+    /// Short product description.
+    pub subtitle: &'static str,
+    /// Product facts.
+    pub details:
+        &'static [(&'static str, &'static str)],
+    /// Human-readable direct actions.
+    pub actions: &'static [WelcomeAction],
+}
+
+impl Welcome {
+    /// Resolve the chosen shortcut to ordinary arguments.
+    pub(crate) fn choose(
+        &self,
+        registry: &CommandRegistry,
+        profile: &str,
+        context: &str,
+    ) -> Result<Vec<String>, Error> {
+        let actions = self.available_actions(
+            registry, profile, context,
+        );
+        if actions.is_empty() {
+            return Err(Error::usage(
+                "No welcome actions",
+            ));
+        }
+        let labels = actions
+            .iter()
+            .map(|(action, _)| action.label)
+            .collect::<Vec<_>>();
+        let selection = terminal::Select {
+            label: "Get started",
+            options: &labels,
+            disabled: &[],
+            default: 0,
+            hint: None,
+        };
+        #[cfg(feature = "graphics")]
+        let selected = if let Some(image) = self.image {
+            terminal::banner_select(
+                terminal::ImageBanner {
+                    image:
+                        terminal::ImageSource::Embedded(
+                            image,
+                        ),
+                    title: self.title,
+                    subtitle: self.subtitle,
+                    details: self.details,
+                },
+                selection,
+            )?
+        } else {
+            self.text_menu(selection)?
+        };
+        #[cfg(not(feature = "graphics"))]
+        let selected = self.text_menu(selection)?;
+        Ok(actions[selected]
+            .1
+            .clone())
+    }
+
+    /// Use the same context rules as command dispatch.
+    fn available_actions(
+        &self,
+        registry: &CommandRegistry,
+        profile: &str,
+        context: &str,
+    ) -> Vec<(&WelcomeAction, Vec<String>)> {
+        self.actions
+            .iter()
+            .filter_map(|action| {
+                let words = crate::shlex::split(
+                    action.command,
+                )?;
+                let help = words
+                    .first()
+                    .is_some_and(|word| word == "help");
+                if help
+                    || parse_in_context(
+                        registry, profile, &words,
+                        context,
+                    )
+                    .is_ok()
+                {
+                    ::core::option::Option::Some((
+                        action, words,
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn text_menu(
+        &self,
+        selection: terminal::Select<'_>,
+    ) -> Result<usize, Error> {
+        terminal::output(self.title)?;
+        terminal::output(self.subtitle)?;
+        for (label, value) in self.details {
+            terminal::output(&::std::format!(
+                "{label}: {value}"
+            ))?;
+        }
+        terminal::input(selection)
+    }
+}
 
 /// A selected CLI profile and the command set it
 /// enables.
@@ -25,6 +154,8 @@ pub struct Profile {
     pub commands_directory: &'static str,
     /// Optional application-owned header renderer.
     pub header: Option<fn() -> String>,
+    /// Optional human-first landing screen.
+    pub welcome: Option<Welcome>,
     /// Application-specific global options.
     pub options:
         &'static [(&'static str, &'static str)],
@@ -168,6 +299,7 @@ mod tests {
         binary_name: "main",
         commands_directory: "commands",
         header: None,
+        welcome: None,
         options: &[],
         examples: &[],
         footer: None,

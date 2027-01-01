@@ -83,6 +83,21 @@ fn details(
         .unwrap_or(0);
     let indent = label_width + 2;
     for (label, value) in config.details {
+        if value
+            .split_whitespace()
+            .any(|word| {
+                word.chars()
+                    .count()
+                    > width.saturating_sub(indent)
+            })
+        {
+            rows.push(terminal::paint(
+                label,
+                Color::Muted,
+            ));
+            rows.extend(terminal::wrap(value, width));
+            continue;
+        }
         let lines = terminal::wrap(
             value,
             width.saturating_sub(indent),

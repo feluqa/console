@@ -91,14 +91,19 @@ impl MakeConsole {
                 return ExitCode::from(2);
             }
         };
-        let (requested, interactive_requested, words) =
-            match selected_profile(&arguments) {
-                Ok(selected) => selected,
-                Err(error) => {
-                    terminal::error(&error);
-                    return ExitCode::from(2);
-                }
-            };
+        let Launch {
+            requested,
+            interactive: interactive_requested,
+            mode,
+            words,
+        } = match selected_profile(&arguments) {
+            Ok(selected) => selected,
+            Err(error) => {
+                terminal::error(&error);
+                return ExitCode::from(2);
+            }
+        };
+        let _mode = terminal::use_mode(mode);
         let profiles =
             match Profiles::new(self.profiles) {
                 Ok(profiles) => profiles,
@@ -167,6 +172,7 @@ impl MakeConsole {
             &mut *host,
             active_context,
             notice,
+            false,
         ) {
             Ok(()) => host_factory
                 .map(|provider| {
@@ -193,16 +199,44 @@ fn dispatch(
     host: &mut dyn Any,
     command_context: &str,
     notice: Option<&'static str>,
+    from_welcome: bool,
 ) -> CommandResult {
     let registry = CommandRegistry::discover()
         .map_err(|e| Error::failure(e.to_string()))?;
-    if arguments.len() == 1 && arguments[0] == "--agent"
+    if arguments.is_empty()
+        && terminal::mode() == terminal::Mode::Agent
     {
-        return registry
+        return match registry
             .print_agent_help(profile, command_context)
-            .map_err(|error| {
-                Error::failure(error.to_string())
-            });
+        {
+            Ok(())
+            | Err(RegistryError::OutputClosed) => {
+                Ok(())
+            }
+            Err(error) => {
+                Err(Error::failure(error.to_string()))
+            }
+        };
+    }
+    if arguments.is_empty()
+        && !interactive_requested
+        && terminal::interactive()
+        && let Some(welcome) = &profile.welcome
+    {
+        let words = welcome.choose(
+            &registry,
+            profile.id,
+            command_context,
+        )?;
+        return dispatch(
+            profile,
+            false,
+            &words,
+            host,
+            command_context,
+            notice,
+            true,
+        );
     }
     if interactive_requested && !terminal::interactive()
     {
@@ -358,6 +392,7 @@ fn dispatch(
             &forwarded,
             host,
         );
+    context.from_welcome = from_welcome;
     context.validate_requirements(parsed.descriptor)?;
     (parsed
         .descriptor
@@ -432,14 +467,23 @@ fn choose_command(
     })
 }
 
+/// Parsed global launch options, separate from commands.
+struct Launch<'a> {
+    requested: Option<String>,
+    interactive: bool,
+    mode: terminal::Mode,
+    words: &'a [String],
+}
+
 /// Extract the requested profile from process
 /// arguments.
 fn selected_profile(
     arguments: &[String],
-) -> Result<(Option<String>, bool, &[String]), String> {
+) -> Result<Launch<'_>, String> {
     let mut index = 0;
     let mut selected = None;
     let mut interactive = false;
+    let mut mode = terminal::Mode::Human;
     while let Some(argument) = arguments.get(index) {
         if let Some(value) =
             argument.strip_prefix("--profile=")
@@ -460,6 +504,12 @@ fn selected_profile(
                 })?;
             selected = Some(value.clone());
             index += 2;
+        } else if argument == "--agent" {
+            mode = terminal::Mode::Agent;
+            index += 1;
+        } else if argument == "--human" {
+            mode = terminal::Mode::Human;
+            index += 1;
         } else if matches!(
             argument.as_str(),
             "-i" | "--interactive"
@@ -470,5 +520,10 @@ fn selected_profile(
             break;
         }
     }
-    Ok((selected, interactive, &arguments[index..]))
+    Ok(Launch {
+        requested: selected,
+        interactive,
+        mode,
+        words: &arguments[index..],
+    })
 }
