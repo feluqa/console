@@ -161,6 +161,7 @@ dependencies = [
  "feluqa-console-macros",
  "image",
  "inventory",
+ "rustix",
  "shlex",
  "syn 2.0.119",
 ]

@@ -2,9 +2,12 @@
 
 use crate::error::Error;
 #[cfg(feature = "graphics")]
-mod banner;
+mod graphics;
 #[cfg(feature = "graphics")]
-pub use banner::{ImageBanner, banner};
+pub use graphics::{
+    ImageBanner, ImageSource, TerminalImage, banner,
+    image,
+};
 mod prompt;
 pub mod stepper;
 mod timer;

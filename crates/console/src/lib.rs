@@ -20,6 +20,8 @@ extern crate image;
 /// Registration backend used by the command macros.
 pub extern crate inventory;
 extern crate prompt_style;
+#[cfg(all(feature = "graphics", unix))]
+extern crate rustix;
 extern crate self as feluqa_console;
 extern crate shlex;
 extern crate std;
@@ -65,4 +67,7 @@ pub use terminal::{
 };
 
 #[cfg(feature = "graphics")]
-pub use terminal::{ImageBanner, banner};
+pub use terminal::{
+    ImageBanner, ImageSource, TerminalImage, banner,
+    image,
+};

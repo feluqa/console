@@ -13,7 +13,7 @@ publish = ["crates-io"]
 [features]
 default = []
 build = ["dep:syn"]
-graphics = ["dep:image"]
+graphics = ["dep:image", "dep:rustix"]
 
 [dependencies]
 inventory = "0.3"
@@ -24,3 +24,7 @@ cliclack = { version = "0.5", default-features = false }
 prompt-style = { package = "console", version = "0.16" }
 feluqa-console-macros = { version = "0.1.0", path = "../macros" }
 syn = { version = "2", features = ["full"], optional = true }
+
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["event"], optional = true }

@@ -1,21 +1,21 @@
 //! Responsive inline images and product information.
 
-use crate::{Error, image, terminal};
+use super::geometry::CellSize;
+use super::render::{ImageSource, Raster};
+use crate::{Error, terminal};
 use ::std::cmp::Ord;
-use ::std::convert::From;
 use ::std::format;
 use ::std::iter::{Extend, Iterator};
 use ::std::result::Result::{self, Ok};
-use ::std::string::{String, ToString};
+use ::std::string::String;
 use ::std::vec::Vec;
-use image::ImageFormat;
 
 use terminal::Color;
 
 /// Product information with an embedded PNG image.
 pub struct ImageBanner<'a> {
-    /// PNG bytes for the image.
-    pub png: &'a [u8],
+    /// Image path or embedded bytes.
+    pub image: ImageSource<'a>,
     /// Product title.
     pub title: &'a str,
     /// Short product description.
@@ -35,11 +35,11 @@ impl Layout {
     fn new(columns: usize) -> Self {
         let side_by_side = columns >= 64;
         let image_width = if side_by_side {
-            (columns / 3).min(34)
+            (columns / 2).min(56)
         } else {
             columns
                 .saturating_sub(4)
-                .min(26)
+                .min(36)
         };
         let details_width = if side_by_side {
             columns.saturating_sub(image_width + 4)
@@ -52,75 +52,6 @@ impl Layout {
             side_by_side,
         }
     }
-}
-
-/// Render two vertical pixels in one terminal cell.
-/// Transparent pixels retain the terminal background.
-fn cell(top: [u8; 4], bottom: [u8; 4]) -> String {
-    if top[3] == 0 && bottom[3] == 0 {
-        return String::from(" ");
-    }
-    let foreground = if top[3] == 0 {
-        String::from("39")
-    } else {
-        format!("38;2;{};{};{}", top[0], top[1], top[2])
-    };
-    let background = if bottom[3] == 0 {
-        String::from("49")
-    } else {
-        format!(
-            "48;2;{};{};{}",
-            bottom[0], bottom[1], bottom[2]
-        )
-    };
-    if top[3] == 0 {
-        return format!("\x1b[{background}m \x1b[0m");
-    }
-    format!(
-        "\x1b[{foreground};{background}m\u{2580}\x1b[0m"
-    )
-}
-
-/// Decode and resize without changing the aspect ratio.
-fn image_rows(
-    bytes: &[u8],
-    width: usize,
-) -> Result<Vec<String>, Error> {
-    let decoded = image::load_from_memory_with_format(
-        bytes,
-        ImageFormat::Png,
-    )
-    .map_err(|error| {
-        Error::failure(error.to_string())
-    })?;
-    let image = decoded
-        .resize_exact(
-            width as u32,
-            ((decoded.height() as u64 * width as u64)
-                / u64::from(decoded.width()))
-            .max(1) as u32,
-            image::imageops::FilterType::Lanczos3,
-        )
-        .to_rgba8();
-    let mut rows = Vec::new();
-    for y in (0..image.height()).step_by(2) {
-        let mut row = String::new();
-        for x in 0..image.width() {
-            let top = image
-                .get_pixel(x, y)
-                .0;
-            let bottom = if y + 1 < image.height() {
-                image
-                    .get_pixel(x, y + 1)
-                    .0
-            } else {
-                [0; 4]
-            };
-            row.push_str(&cell(top, bottom));
-        }
-        rows.push(row);
-    }
-    Ok(rows)
 }
 
 /// Keep product details compact and legible.
@@ -191,23 +122,29 @@ pub fn banner(
         }
         return Ok(());
     }
-    let logo =
-        image_rows(config.png, layout.image_width)?;
     let facts = details(&config, layout.details_width);
+    let ratio = CellSize::measure().ratio();
+    let logo = Raster::render(
+        config.image,
+        layout.image_width,
+        ratio,
+    )?;
     terminal::blank_line();
     if layout.side_by_side {
         let height = logo
+            .rows
             .len()
             .max(facts.len());
         let top =
             height.saturating_sub(facts.len()) / 2;
         for index in 0..height {
             let image = logo
+                .rows
                 .get(index)
                 .map(String::as_str)
                 .unwrap_or("");
             let padding = if image.is_empty() {
-                layout.image_width + 4
+                logo.width + 4
             } else {
                 4
             };
@@ -223,10 +160,9 @@ pub fn banner(
         }
     } else {
         let margin = " ".repeat(
-            width.saturating_sub(layout.image_width)
-                / 2,
+            width.saturating_sub(logo.width) / 2,
         );
-        for line in logo {
+        for line in logo.rows {
             terminal::output(&format!(
                 "{margin}{line}"
             ))?;
@@ -248,8 +184,8 @@ mod tests {
     #[test]
     fn layout_stacks_on_narrow_terminals() {
         assert!(!Layout::new(40).side_by_side);
-        assert_eq!(Layout::new(40).image_width, 26);
+        assert_eq!(Layout::new(40).image_width, 36);
         assert!(Layout::new(80).side_by_side);
-        assert_eq!(Layout::new(80).image_width, 26);
+        assert_eq!(Layout::new(80).image_width, 40);
     }
 }
