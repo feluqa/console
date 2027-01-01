@@ -44,8 +44,10 @@ pub enum Color {
     Yellow,
     /// Red error output.
     Red,
-    /// Dim secondary text.
+    /// Readable secondary text.
     Muted,
+    /// Application-specific RGB foreground color.
+    Rgb(u8, u8, u8),
 }
 
 /// Styling for the console's compact message output.
@@ -135,13 +137,44 @@ fn paint_stream(
     if !enabled {
         return String::from(value);
     }
-    let code = match color {
-        Color::Accent => "1;94",
-        Color::Cyan => "36",
-        Color::Green => "1;32",
-        Color::Yellow => "1;33",
-        Color::Red => "1;31",
-        Color::Muted => "2;37",
+    let (rgb, indexed, legacy) = match color {
+        Color::Accent => ((80, 175, 222), 75, 94),
+        Color::Cyan => ((40, 200, 184), 43, 36),
+        Color::Green => ((75, 205, 130), 78, 32),
+        Color::Yellow => ((245, 190, 76), 215, 33),
+        Color::Red => ((241, 111, 111), 203, 31),
+        Color::Muted => ((165, 170, 178), 248, 37),
+        Color::Rgb(r, g, b) => {
+            let cube = |value: u8| {
+                (u16::from(value) * 5 + 127) / 255
+            };
+            let indexed = 16
+                + 36 * cube(r)
+                + 6 * cube(g)
+                + cube(b);
+            let legacy = 30
+                + u16::from(r >= 128)
+                + 2 * u16::from(g >= 128)
+                + 4 * u16::from(b >= 128);
+            ((r, g, b), indexed, legacy)
+        }
+    };
+    let term = crate::std::env::var("TERM")
+        .unwrap_or_default();
+    let truecolor = crate::std::env::var("COLORTERM")
+        .is_ok_and(|value| {
+            value == "truecolor" || value == "24bit"
+        })
+        || crate::std::env::var_os("KONSOLE_VERSION")
+            .is_some()
+        || term.contains("kitty");
+    let code = if truecolor {
+        let (r, g, b) = rgb;
+        crate::std::format!("38;2;{r};{g};{b}")
+    } else if term.contains("256color") {
+        crate::std::format!("38;5;{indexed}")
+    } else {
+        legacy.to_string()
     };
     crate::std::format!(
         "\u{1b}[{code}m{value}\u{1b}[0m"
@@ -296,7 +329,7 @@ pub fn columns() -> usize {
     terminal_width
         .or_else(configured_columns)
         .unwrap_or(80)
-        .clamp(20, 160)
+        .clamp(6, 160)
 }
 
 /// Read the terminal width from its environment.

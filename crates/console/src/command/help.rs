@@ -406,6 +406,7 @@ impl CommandRegistry {
         let mut options = Vec::new();
         for (label, description) in [
             ("-h, --help", "Print help"),
+            ("--agent", "Print the command catalogue"),
             ("-i, --interactive", "Choose a command"),
             ("--profile <name>", "Select a profile"),
         ]
@@ -437,6 +438,78 @@ impl CommandRegistry {
             writer
                 .lines(footer, 0)
                 .map_err(io_error)?;
+        }
+        Ok(())
+    }
+
+    /// Render complete commands without terminal styling.
+    pub(crate) fn print_agent_help(
+        &self,
+        profile: &Profile,
+        context: &str,
+    ) -> Result<(), RegistryError> {
+        let mut output = io::stdout().lock();
+        writeln!(
+            output,
+            "{} command catalogue",
+            profile.binary_name
+        )
+        .map_err(io_error)?;
+        for command in self.commands_in_context(
+            profile.id, false, context,
+        ) {
+            let usage = command
+                .usage
+                .unwrap_or("");
+            writeln!(
+                output,
+                "\n{} {} {}",
+                profile.binary_name,
+                command.name,
+                usage
+            )
+            .map_err(io_error)?;
+            writeln!(
+                output,
+                "  {}",
+                command.description
+            )
+            .map_err(io_error)?;
+            for (token, text) in command
+                .arguments
+                .iter()
+                .chain(
+                    command
+                        .options
+                        .iter(),
+                )
+            {
+                writeln!(output, "  {token}: {text}")
+                    .map_err(io_error)?;
+            }
+            if !command
+                .require_bin
+                .is_empty()
+            {
+                writeln!(
+                    output,
+                    "  Requires: {}",
+                    command
+                        .require_bin
+                        .join(", ")
+                )
+                .map_err(io_error)?;
+            }
+            for example in command.examples {
+                writeln!(
+                    output,
+                    "  Example: {} {} {}",
+                    profile.binary_name,
+                    command.name,
+                    example
+                )
+                .map_err(io_error)?;
+            }
         }
         Ok(())
     }

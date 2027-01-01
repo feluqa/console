@@ -25,17 +25,14 @@ pub struct TerminalImage<'a> {
     /// Image path or bytes.
     pub source: ImageSource<'a>,
     /// Maximum width in terminal columns.
-    pub width: Option<usize>,
-    /// Override the measured cell height-to-width ratio.
-    pub cell_ratio: Option<f64>,
+    pub max_width: Option<usize>,
 }
 
 impl<'a> From<&'a str> for TerminalImage<'a> {
     fn from(path: &'a str) -> Self {
         Self {
             source: ImageSource::Path(path),
-            width: None,
-            cell_ratio: None,
+            max_width: None,
         }
     }
 }
@@ -146,12 +143,10 @@ pub fn image<'a>(
     let available =
         terminal::columns().saturating_sub(2);
     let width = config
-        .width
+        .max_width
         .unwrap_or(64)
         .min(available);
-    let ratio = config
-        .cell_ratio
-        .unwrap_or_else(|| CellSize::measure().ratio());
+    let ratio = CellSize::measure().ratio();
     let raster =
         Raster::render(config.source, width, ratio)?;
     for row in raster.rows {

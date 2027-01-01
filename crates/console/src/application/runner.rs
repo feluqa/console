@@ -196,6 +196,14 @@ fn dispatch(
 ) -> CommandResult {
     let registry = CommandRegistry::discover()
         .map_err(|e| Error::failure(e.to_string()))?;
+    if arguments.len() == 1 && arguments[0] == "--agent"
+    {
+        return registry
+            .print_agent_help(profile, command_context)
+            .map_err(|error| {
+                Error::failure(error.to_string())
+            });
+    }
     if interactive_requested && !terminal::interactive()
     {
         return Err(Error::usage(

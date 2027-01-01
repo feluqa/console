@@ -23,15 +23,19 @@ pub(super) struct PromptTheme {
 
 /// Match Laravel's compact box size, adapting to width.
 fn width() -> usize {
-    terminal::columns().clamp(8, 68)
+    terminal::columns()
+        .saturating_sub(1)
+        .clamp(6, 68)
 }
 
 /// Right-pad without counting ANSI control sequences.
 fn pad(value: &str, size: usize) -> String {
+    let visible =
+        prompt_style::truncate_str(value, size, "");
     format!(
-        "{value}{}",
+        "{visible}{}",
         " ".repeat(size.saturating_sub(
-            prompt_style::measure_text_width(value)
+            prompt_style::measure_text_width(&visible)
         ))
     )
 }
@@ -91,7 +95,14 @@ impl Theme for PromptTheme {
         let title = format!(
             "{}  {} ",
             self.state_symbol(state),
-            paint_error(prompt, Color::Muted)
+            paint_error(
+                &prompt_style::truncate_str(
+                    prompt,
+                    width().saturating_sub(5),
+                    "",
+                ),
+                Color::Muted,
+            )
         );
         let n = width().saturating_sub(
             prompt_style::measure_text_width(&title)
@@ -206,14 +217,28 @@ impl Theme for PromptTheme {
         &self,
         _: &ThemeState,
     ) -> Style {
-        style().dim()
+        style().color256(248)
     }
     fn cursor_with_style(
         &self,
         cursor: &StringCursor,
         tone: &Style,
     ) -> String {
-        let (left, cursor, right) = cursor.split();
+        let (mut left, cursor, right) = cursor.split();
+        let available = width().saturating_sub(5);
+        while prompt_style::measure_text_width(&left)
+            > available
+        {
+            let count = left
+                .chars()
+                .next()
+                .map(char::len_utf8)
+                .unwrap_or(0);
+            if count == 0 {
+                break;
+            }
+            left.drain(..count);
+        }
         format!(
             "{}{}{}",
             tone.apply_to(left),
