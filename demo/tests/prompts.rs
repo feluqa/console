@@ -195,14 +195,22 @@ fn disabled_options_are_not_selectable() {
         &data,
         b"(-) Desktop (coming soon)"
     ));
-    // Each submitted frame is followed by a rail.
+    // Only the first two prompts share a rail.
     let rail = b"\x1b[?25h|\r\n\x1b[?25l";
     assert_eq!(
         data.windows(rail.len())
             .filter(|line| *line == rail)
             .count(),
-        2
+        1
     );
+    // Ordinary text separates the independent confirm.
+    let text = b"Ready to create your product.";
+    assert!(contains(&data, text));
+    assert!(contains(
+        &data,
+        b"product.\r\n\r\n\x1b[?25l*  Create product?"
+    ));
+    assert!(contains(&data, b", true"));
     assert!(!contains(&data, b"> (*) Desktop"));
     assert!(!contains(&data, b"Alice: Desktop"));
     assert!(
@@ -241,7 +249,7 @@ fn rounded_frames_share_the_connecting_rail() {
         data.windows(rail.len())
             .filter(|line| *line == rail)
             .count(),
-        2
+        1
     );
     assert!(contains(&data, "\u{256e}".as_bytes()));
     // The final frame must close rather than join.
@@ -255,7 +263,7 @@ fn rounded_frames_share_the_connecting_rail() {
         data.windows(corner.len())
             .filter(|line| *line == corner)
             .count(),
-        2
+        1
     );
     assert!(contains(&data, "\u{2570}".as_bytes()));
 }

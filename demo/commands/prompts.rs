@@ -1,8 +1,9 @@
 //! Demonstrate the shared interactive components.
 
 use ::feluqa::console::{
-    confirm, output, select_with_disabled, text,
-    CommandContext, CommandResult,
+    CommandContext, CommandResult, Color,
+    blank_line, confirm, output, paint,
+    select_with_disabled, text,
 };
 use ::std::format;
 use ::std::option::Option::{None, Some};
@@ -28,6 +29,12 @@ fn prompts(
         &["Desktop (coming soon)"],
         0,
     )?];
+    // Ordinary output closes the preceding sequence.
+    blank_line();
+    output(&paint(
+        "Ready to create your product.",
+        Color::Muted,
+    ))?;
     let accepted = confirm("Create product?", true)?;
     output(&format!("{name}: {target}, {accepted}"))
 }
