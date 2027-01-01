@@ -1,21 +1,15 @@
 //! Command metadata, state and execution helpers.
 
-use crate::{
-    Error, executable, inventory, shlex, terminal,
-};
+use super::executable;
+use crate::{Error, inventory, shlex, terminal};
 use crate::{alloc, core, std};
-use ::alloc::string::{String, ToString};
+use ::alloc::string::String;
 use ::alloc::vec::Vec;
 use ::core::any::Any;
 use ::core::clone::Clone;
-use ::core::cmp::Ord;
-use ::core::convert::From;
-use ::core::fmt;
-use ::core::iter::{IntoIterator, Iterator};
-use ::core::matches;
+use ::core::iter::Iterator;
 use ::core::option::Option::{self, None, Some};
 use ::core::result::Result::{self, Err, Ok};
-use ::core::{write, writeln};
 
 /// Result returned by a command handler.
 pub type CommandResult = Result<(), Error>;

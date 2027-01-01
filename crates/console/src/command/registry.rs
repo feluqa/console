@@ -1,19 +1,17 @@
 //! Linked command discovery and conflict handling.
 
+use crate::core;
 use crate::{CommandDescriptor, inventory};
-use crate::{alloc, core, std};
 use ::alloc::string::{String, ToString};
 use ::alloc::vec::Vec;
-use ::core::any::Any;
 use ::core::clone::Clone;
 use ::core::cmp::Ord;
 use ::core::convert::From;
 use ::core::fmt;
 use ::core::iter::{IntoIterator, Iterator};
-use ::core::matches;
 use ::core::option::Option::{self, None, Some};
 use ::core::result::Result::{self, Err, Ok};
-use ::core::{write, writeln};
+use ::core::write;
 
 /// Error encountered while creating or querying a
 /// command registry.
@@ -67,26 +65,6 @@ impl fmt::Display for RegistryError {
                 required,
                 active,
             } => {
-                let required = match required.as_str() {
-                    "app" => "an application directory",
-                    "workspace" => {
-                        "a Feluqa workspace root"
-                    }
-                    "app-or-workspace" => {
-                        "an application directory or workspace root"
-                    }
-                    other => other,
-                };
-                let active = match active.as_str() {
-                    "app" => "an application directory",
-                    "workspace" => {
-                        "a Feluqa workspace root"
-                    }
-                    "global" => {
-                        "a directory outside a Feluqa app and workspace"
-                    }
-                    other => other,
-                };
                 write!(
                     formatter,
                     "command `{path}` requires {required}; current location is {active}"

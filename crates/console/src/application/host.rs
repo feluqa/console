@@ -1,19 +1,11 @@
 //! Product host state and registration.
 
 use crate::inventory;
-use crate::{alloc, core, std};
-use ::alloc::string::{String, ToString};
-use ::alloc::vec::Vec;
+use crate::{core, std};
+use ::alloc::string::String;
 use ::core::any::Any;
-use ::core::clone::Clone;
-use ::core::cmp::Ord;
-use ::core::convert::From;
-use ::core::fmt;
-use ::core::iter::{IntoIterator, Iterator};
-use ::core::matches;
-use ::core::option::Option::{self, None, Some};
-use ::core::result::Result::{self, Err, Ok};
-use ::core::{write, writeln};
+use ::core::option::Option::{self, None};
+use ::core::result::Result::{self};
 
 /// Register a concrete product host for one or more
 /// console profiles.

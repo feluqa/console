@@ -6,19 +6,16 @@ use crate::{
     ParsedCommand, Profile, Profiles, RegistryError,
     inventory, parse_in_context, terminal,
 };
-use crate::{alloc, core, std};
+use crate::{alloc, std};
 use ::alloc::string::{String, ToString};
 use ::alloc::vec::Vec;
 use ::core::any::Any;
 use ::core::clone::Clone;
-use ::core::cmp::Ord;
 use ::core::convert::From;
-use ::core::fmt;
 use ::core::iter::{IntoIterator, Iterator};
 use ::core::matches;
 use ::core::option::Option::{self, None, Some};
 use ::core::result::Result::{self, Err, Ok};
-use ::core::{write, writeln};
 
 /// Batteries-included runner for a product's declared
 /// console profiles.

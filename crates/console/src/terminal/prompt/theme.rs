@@ -1,29 +1,21 @@
-//! Laravel-style interactive components using ASCII.
-//!
-//! The same prompt engine handles editing, selection,
-//! validation, pagination and cancellation. Only the
-//! presentation is customized for Feluqa Console.
+//! The prompt presentation, independent of interaction.
 
-use crate::cliclack::{
-    self, StringCursor, Theme, ThemeState,
-};
-use crate::prompt_style::{self, Style};
+use super::frame::Frame;
 use crate::{
-    Error,
+    cliclack::{StringCursor, Theme, ThemeState},
+    prompt_style::{self, Style},
     terminal::{self, Color, paint_error},
 };
 use ::std::cmp::Ord;
 use ::std::format;
 use ::std::io::{self, IsTerminal};
 use ::std::iter::Iterator;
-use ::std::option::Option::{self, Some};
-use ::std::result::Result::{self, Err, Ok};
 use ::std::string::{String, ToString};
 use ::std::vec::Vec;
 
-/// Theme limited to printable ASCII frame characters.
-struct AsciiTheme {
-    disabled: Vec<String>,
+/// Render prompts with the selected border palette.
+pub(super) struct PromptTheme {
+    pub(super) disabled: Vec<String>,
 }
 
 /// Match Laravel's compact box size, adapting to width.
@@ -47,9 +39,15 @@ fn pad(value: &str, size: usize) -> String {
 fn row(value: &str) -> String {
     format!(
         "{}  {}{}\n",
-        paint_error("|", Color::Muted),
+        paint_error(
+            Frame::current().rail,
+            Color::Muted
+        ),
         pad(value, width().saturating_sub(4)),
-        paint_error("|", Color::Muted)
+        paint_error(
+            Frame::current().rail,
+            Color::Muted
+        )
     )
 }
 
@@ -60,7 +58,7 @@ fn style() -> Style {
     ))
 }
 
-impl Theme for AsciiTheme {
+impl Theme for PromptTheme {
     fn state_symbol(
         &self,
         state: &ThemeState,
@@ -97,7 +95,13 @@ impl Theme for AsciiTheme {
         format!(
             "{title}{}\n",
             paint_error(
-                &format!("{}+", "-".repeat(n)),
+                &format!(
+                    "{}{}",
+                    Frame::current()
+                        .rule
+                        .repeat(n),
+                    Frame::current().top_right
+                ),
                 Color::Muted
             )
         )
@@ -125,8 +129,12 @@ impl Theme for AsciiTheme {
         };
         let bottom = paint_error(
             &format!(
-                "+{}+",
-                "-".repeat(width().saturating_sub(2))
+                "{}{}{}",
+                Frame::current().bottom_left,
+                Frame::current()
+                    .rule
+                    .repeat(width().saturating_sub(2)),
+                Frame::current().bottom_right
             ),
             Color::Muted,
         );
@@ -135,7 +143,8 @@ impl Theme for AsciiTheme {
                 if !error.is_empty() =>
             {
                 format!(
-                    "{disabled}{bottom}\n|  {}\n",
+                    "{disabled}{bottom}\n{}  {}\n",
+                    Frame::current().rail,
                     paint_error(error, Color::Yellow)
                 )
             }
@@ -326,124 +335,4 @@ impl Theme for AsciiTheme {
             },
         ))
     }
-}
-
-/// Convert interrupted prompts into typed cancellation.
-fn answer<T>(value: io::Result<T>) -> Result<T, Error> {
-    match value {
-        Ok(value) => Ok(value),
-        Err(error)
-            if error.kind()
-                == io::ErrorKind::Interrupted =>
-        {
-            // Console owns the sole cancellation diagnostic.
-            Err(Error::cancelled("Cancelled"))
-        }
-        Err(error) => {
-            Err(Error::failure(error.to_string()))
-        }
-    }
-}
-
-/// Separate successive prompts from preceding output.
-fn begin_prompt() {
-    ::std::eprintln!();
-    cliclack::set_theme(AsciiTheme {
-        disabled: Vec::new(),
-    });
-}
-
-/// Ask for a value with default and validation.
-pub(crate) fn text(
-    label: &str,
-    placeholder: Option<&str>,
-    default: Option<&str>,
-    required: bool,
-) -> Result<String, Error> {
-    begin_prompt();
-    let mut input =
-        cliclack::input(label).required(required);
-    if let Some(default) = default {
-        input = input.default_input(default);
-    }
-    if let Some(placeholder) = placeholder {
-        input = input.placeholder(placeholder);
-    }
-    answer(input.interact())
-}
-
-/// Ask a yes or no question using the same engine.
-pub(crate) fn confirm(
-    label: &str,
-    default: bool,
-) -> Result<bool, Error> {
-    begin_prompt();
-    answer(
-        cliclack::confirm(label)
-            .initial_value(default)
-            .interact(),
-    )
-}
-
-/// Navigate a single-choice list with arrow keys.
-pub(crate) fn select(
-    label: &str,
-    options: &[&str],
-    default: usize,
-) -> Result<usize, Error> {
-    begin_prompt();
-    let mut prompt =
-        cliclack::select(label).initial_value(default);
-    for (index, option) in options
-        .iter()
-        .enumerate()
-    {
-        prompt = prompt.item(index, *option, "");
-    }
-    answer(prompt.interact())
-}
-
-/// Display unavailable items without making them choices.
-pub(crate) fn select_with_disabled(
-    label: &str,
-    options: &[&str],
-    disabled: &[&str],
-    default: usize,
-) -> Result<usize, Error> {
-    ::std::eprintln!();
-    cliclack::set_theme(AsciiTheme {
-        disabled: disabled
-            .iter()
-            .map(|value| value.to_string())
-            .collect(),
-    });
-    // Disabled items are never registered as options.
-    let mut prompt =
-        cliclack::select(label).initial_value(default);
-    for (index, option) in options
-        .iter()
-        .enumerate()
-    {
-        prompt = prompt.item(index, *option, "");
-    }
-    answer(prompt.interact())
-}
-
-/// Navigate and toggle multiple choices.
-pub(crate) fn multiselect(
-    label: &str,
-    options: &[&str],
-    defaults: &[usize],
-) -> Result<Vec<usize>, Error> {
-    begin_prompt();
-    let mut prompt = cliclack::multiselect(label)
-        .initial_values(defaults.to_vec())
-        .required(false);
-    for (index, option) in options
-        .iter()
-        .enumerate()
-    {
-        prompt = prompt.item(index, *option, "");
-    }
-    answer(prompt.interact())
 }

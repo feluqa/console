@@ -1,21 +1,14 @@
 //! Parse command paths and aliases.
 
+use crate::core;
 use crate::{
     CommandDescriptor, CommandRegistry, RegistryError,
 };
-use crate::{alloc, core, std};
 use ::alloc::string::{String, ToString};
 use ::alloc::vec::Vec;
-use ::core::any::Any;
-use ::core::clone::Clone;
-use ::core::cmp::Ord;
-use ::core::convert::From;
-use ::core::fmt;
-use ::core::iter::{IntoIterator, Iterator};
-use ::core::matches;
+use ::core::iter::Iterator;
 use ::core::option::Option::{self, None, Some};
 use ::core::result::Result::{self, Err, Ok};
-use ::core::{write, writeln};
 
 /// Parse a command path by selecting the longest
 /// registered path prefix.

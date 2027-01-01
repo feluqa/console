@@ -1,6 +1,9 @@
 #![no_implicit_prelude]
 
 use crate::error::Error;
+mod prompt;
+pub mod stepper;
+mod timer;
 use crate::std::clone::Clone;
 use crate::std::cmp::Ord;
 use crate::std::convert::From;
@@ -15,6 +18,7 @@ use crate::std::vec::Vec;
 use crate::std::{
     eprint, eprintln, matches, println, writeln,
 };
+pub use timer::Timer;
 
 /// ANSI style used by Feluqa Console output.
 #[derive(Clone, Copy)]
@@ -46,22 +50,6 @@ pub enum OutputStyle {
     Error,
     /// Plain message without a badge.
     Plain,
-}
-
-impl From<&str> for OutputStyle {
-    /// Map a status name to its presentation style.
-    fn from(value: &str) -> Self {
-        match value
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "success" | "ok" => Self::Success,
-            "warning" | "warn" => Self::Warning,
-            "error" | "danger" => Self::Error,
-            "plain" | "line" => Self::Plain,
-            _ => Self::Info,
-        }
-    }
 }
 
 /// Whether stdin and stdout are interactive terminals.
@@ -466,7 +454,7 @@ pub fn text(
         ));
     }
     if cursor_controls_enabled() {
-        return crate::prompt::text(
+        return prompt::text(
             label,
             placeholder,
             default,
@@ -527,7 +515,7 @@ pub fn confirm(
     default: bool,
 ) -> Result<bool, Error> {
     if cursor_controls_enabled() {
-        return crate::prompt::confirm(label, default);
+        return prompt::confirm(label, default);
     }
     let marker = if default { "Y/n" } else { "y/N" };
     let answer = text(
@@ -574,9 +562,7 @@ pub fn select(
         ));
     }
     if cursor_controls_enabled() {
-        return crate::prompt::select(
-            label, options, default,
-        );
+        return prompt::select(label, options, default);
     }
     eprintln!("{}", paint_error(label, Color::Accent));
     for (index, option) in options
@@ -631,7 +617,7 @@ pub fn select_with_disabled(
         ));
     }
     if cursor_controls_enabled() {
-        return crate::prompt::select_with_disabled(
+        return prompt::select_with_disabled(
             label, options, disabled, default,
         );
     }
@@ -677,7 +663,7 @@ pub fn multiselect(
             "a default selection is outside the available range",
         ));
     }
-    crate::prompt::multiselect(label, options, defaults)
+    prompt::multiselect(label, options, defaults)
 }
 
 /// Display a simple aligned table.

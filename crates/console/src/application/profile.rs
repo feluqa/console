@@ -2,19 +2,12 @@
 
 use crate::RegistryError;
 pub use crate::feluqa_console_macros::profile_registry as registry;
-use crate::{alloc, core, std};
 use ::alloc::string::{String, ToString};
-use ::alloc::vec::Vec;
-use ::core::any::Any;
 use ::core::clone::Clone;
-use ::core::cmp::Ord;
 use ::core::convert::From;
-use ::core::fmt;
-use ::core::iter::{IntoIterator, Iterator};
-use ::core::matches;
-use ::core::option::Option::{self, None, Some};
+use ::core::iter::Iterator;
+use ::core::option::Option::{self};
 use ::core::result::Result::{self, Err, Ok};
-use ::core::{write, writeln};
 
 /// A selected CLI profile and the command set it
 /// enables.

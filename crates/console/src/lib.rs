@@ -25,42 +25,27 @@ extern crate syn;
 
 pub use feluqa_console_macros::command;
 
-/// Build-time command source discovery.
-#[cfg(feature = "build")]
-pub mod build;
-/// Typed diagnostics and exit codes.
-pub mod error;
-/// File and template generation.
-pub mod generator;
-/// Product profile declarations.
-pub mod profile;
-/// Nested progress reporting.
-pub mod stepper;
-
-mod context;
-mod executable;
-mod help;
-mod host;
-mod parser;
-mod prompt;
-mod registry;
-mod runner;
+mod application;
+mod command;
 mod terminal;
-mod timer;
+mod tooling;
 
-pub use context::{
-    CommandContext, CommandDescriptor, CommandResult,
+pub use application::{
+    ConsoleHost, ConsoleHostDescriptor, MakeConsole,
+    Profile, Profiles, profile,
 };
-pub use error::Error;
-pub use host::{ConsoleHost, ConsoleHostDescriptor};
-pub use parser::{
-    ParsedCommand, parse, parse_in_context,
+pub use command::error::Error;
+pub use command::{
+    CommandContext, CommandDescriptor, CommandRegistry,
+    CommandResult, ParsedCommand, RegistryError, error,
+    parse, parse_in_context,
 };
-pub use profile::{Profile, Profiles};
-pub use registry::{CommandRegistry, RegistryError};
-pub use runner::MakeConsole;
 pub use stepper::{Step, Stepper};
-pub use timer::Timer;
+pub use terminal::Timer;
+pub use terminal::stepper;
+#[cfg(feature = "build")]
+pub use tooling::build;
+pub use tooling::generator;
 
 pub use terminal::{
     Color, OutputStyle, blank_line, callout,

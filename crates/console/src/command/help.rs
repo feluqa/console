@@ -1,23 +1,19 @@
 //! Generated help rendering and command groups.
 
-use crate::registry::context_matches;
+use super::registry::context_matches;
 use crate::{
     CommandDescriptor, CommandRegistry, Profile,
     RegistryError, terminal,
 };
-use crate::{alloc, core, std};
+use crate::{alloc, std};
 use ::alloc::string::{String, ToString};
 use ::alloc::vec::Vec;
-use ::core::any::Any;
-use ::core::clone::Clone;
 use ::core::cmp::Ord;
 use ::core::convert::From;
-use ::core::fmt;
 use ::core::iter::{IntoIterator, Iterator};
-use ::core::matches;
 use ::core::option::Option::{self, None, Some};
 use ::core::result::Result::{self, Err, Ok};
-use ::core::{write, writeln};
+use ::core::writeln;
 
 impl CommandRegistry {
     /// Print context-filtered help with a notice
