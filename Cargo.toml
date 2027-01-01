@@ -1,0 +1,31 @@
+[package]
+name = "feluqa-console"
+version = "0.1.1"
+description = "A declarative Rust framework for command-line applications."
+authors = ["El Moumen Yassine <yassine@numerimondes.com>"]
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+license-file = "LICENSE"
+publish = ["crates-io"]
+
+[workspace]
+members = ["macros"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+repository = "https://github.com/feluqa/console"
+
+[features]
+default = []
+build = ["dep:syn"]
+
+[dependencies]
+inventory = "0.3"
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+signal-hook = "0.3"
+feluqa-console-macros = { version = "0.1.0", path = "macros" }
+syn = { version = "2", features = ["full"], optional = true }
