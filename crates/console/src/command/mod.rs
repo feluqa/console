@@ -3,6 +3,7 @@ mod context;
 pub mod error;
 mod executable;
 mod help;
+pub(crate) use help::HelpDocument;
 mod parser;
 mod registry;
 

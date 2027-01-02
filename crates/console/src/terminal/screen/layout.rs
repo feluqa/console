@@ -87,6 +87,7 @@ pub(super) fn regions(
 pub(super) struct Palette {
     pub(super) background: Style,
     accent: Style,
+    heading: Style,
     muted: Style,
     green: Style,
     warning: Style,
@@ -111,6 +112,7 @@ impl Palette {
                 Style::default()
             },
             accent: tone(Color::Rgb(40, 200, 184)),
+            heading: tone(Color::Rgb(80, 175, 222)),
             muted: tone(Color::Rgb(165, 170, 178)),
             green: tone(Color::Rgb(75, 205, 130)),
             warning: tone(Color::Rgb(245, 190, 76)),
@@ -626,6 +628,19 @@ pub(super) fn draw_content(
                     palette.plain,
                     &mut rows,
                 ),
+                Content::Help(document) => {
+                    for line in document.render(width) {
+                        let spans = line.into_iter().map(|part| {
+                            let style = match part.color {
+                                Some(crate::terminal::Color::Accent) => palette.heading,
+                                Some(crate::terminal::Color::Cyan) => palette.accent,
+                                _ => palette.plain,
+                            };
+                            Span::styled(part.text, style)
+                        }).collect::<Vec<_>>();
+                        rows.push(Line::from(spans));
+                    }
+                }
                 Content::Status(text, style) => {
                     use crate::terminal::OutputStyle;
                     let (mark, tone) = match style {
@@ -711,7 +726,7 @@ pub(super) fn draw_content(
 mod tests {
     use super::regions;
     use ::ratatui::layout::Rect;
-    use ::std::{assert, assert_eq};
+    use ::std::assert;
 
     #[test]
     fn every_region_fits_terminal() {
@@ -733,11 +748,10 @@ mod tests {
                     assert!(
                         logo.bottom() <= area.bottom()
                     );
-                    assert_eq!(
+                    assert!(
                         logo.width
                             .abs_diff(logo.height * 2)
-                            <= 1,
-                        true
+                            <= 1
                     );
                     assert!(
                         logo.right() <= body.x

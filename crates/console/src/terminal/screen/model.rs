@@ -28,6 +28,7 @@ pub(in crate::terminal) struct Choice {
 
 pub(super) enum Content {
     Text(String),
+    Help(crate::command::HelpDocument),
     Status(String, crate::terminal::OutputStyle),
     Field(FieldView),
 }

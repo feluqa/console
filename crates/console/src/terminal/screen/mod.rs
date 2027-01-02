@@ -522,6 +522,18 @@ pub(crate) fn complete() -> Result<bool, Error> {
     })
 }
 
+/// Retain generated help for responsive semantic layout.
+pub(crate) fn help(
+    document: crate::command::HelpDocument,
+) -> Result<(), Error> {
+    with(|screen| {
+        screen
+            .content
+            .push(Content::Help(document));
+        screen.draw()
+    })
+}
+
 /// Append semantic text, not terminal escape sequences.
 pub(crate) fn append(text: &str) -> Result<(), Error> {
     with(|screen| {
@@ -712,6 +724,12 @@ pub(crate) fn command<T>(
                 Content::Text(text) => {
                     super::output(&text)?
                 }
+                Content::Help(document) => document
+                    .write(
+                        &mut io::stdout().lock(),
+                        super::columns(),
+                    )
+                    .map_err(io_error)?,
                 Content::Status(text, style) => {
                     super::echo(&text, style)
                 }
