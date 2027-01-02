@@ -5,7 +5,8 @@ mod model;
 pub(in crate::terminal) use model::FieldView;
 
 use self::layout::{
-    Page, Palette, draw_content, regions,
+    Page, Palette, draw_content, draw_footer, padded,
+    regions,
 };
 use self::model::Content;
 use crate::terminal::prompt::options::Confirm;
@@ -160,11 +161,18 @@ impl Screen {
                         .is_some();
                 #[cfg(not(feature = "graphics"))]
                 let has_image = false;
+                let content = draw_footer(
+                    frame,
+                    padded(area),
+                    self.field
+                        .as_ref(),
+                    self.menu,
+                    self.can_go_back,
+                    self.confirming,
+                    palette,
+                );
                 let (image, body) = regions(
-                    frame.area(),
-                    has_image,
-                    aspect,
-                    ratio,
+                    content, has_image, aspect, ratio,
                 );
                 #[cfg(feature = "graphics")]
                 if let (Some(area), Some(logo)) =
@@ -222,8 +230,6 @@ impl Screen {
                             .field
                             .as_ref(),
                         menu: self.menu,
-                        can_go_back: self.can_go_back,
-                        confirming: self.confirming,
                         scroll: self.scroll,
                     },
                     palette,
@@ -576,6 +582,11 @@ fn field_in_screen<F: Field>(
             view.error = error.take();
             screen.field = Some(view);
             let key = screen.interaction_key()?;
+            if key.code == KeyCode::Esc
+                && screen.can_go_back
+            {
+                return Err(Error::back_to_menu());
+            }
             match field.key(key) {
                 Action::Edit => {}
                 Action::Invalid(message) => {

@@ -57,6 +57,23 @@ fn await_text(
     }
 }
 
+fn settle(
+    rx: &Receiver<Vec<u8>>,
+    parser: &mut ::vt100::Parser,
+    bytes: &mut Vec<u8>,
+) {
+    let until =
+        Instant::now() + Duration::from_millis(300);
+    while Instant::now() < until {
+        if let ::std::result::Result::Ok(part) =
+            rx.recv_timeout(Duration::from_millis(30))
+        {
+            parser.process(&part);
+            bytes.extend_from_slice(&part);
+        }
+    }
+}
+
 #[test]
 fn welcome_guide_and_form_share_session() {
     let mut child = Command::new("script")
@@ -117,6 +134,7 @@ fn welcome_guide_and_form_share_session() {
         "Ctrl+C Cancel",
         None,
     );
+    settle(&rx, &mut parser, &mut bytes);
     assert_eq!(
         parser
             .screen()
@@ -124,6 +142,21 @@ fn welcome_guide_and_form_share_session() {
             .unwrap()
             .bgcolor(),
         ::vt100::Color::Rgb(13, 17, 23)
+    );
+    assert_eq!(
+        parser
+            .screen()
+            .cell(0, 0)
+            .unwrap()
+            .bgcolor(),
+        ::vt100::Color::Rgb(13, 17, 23)
+    );
+    assert!(
+        parser
+            .screen()
+            .cell(38, 2)
+            .unwrap()
+            .inverse()
     );
     let transcript = String::from_utf8_lossy(&bytes);
     let tty = String::from(
@@ -142,6 +175,160 @@ fn welcome_guide_and_form_share_session() {
                 .success()
         );
     };
+    // Force a long help page into a short terminal.
+    writer
+        .write_all(b"jj\r")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Run demo help",
+        None,
+    );
+    parser.set_size(
+        NonZeroU16::new(12).unwrap(),
+        NonZeroU16::new(120).unwrap(),
+    );
+    assert!(
+        Command::new("stty")
+            .args(["-F", &tty, "rows", "12"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    settle(&rx, &mut parser, &mut bytes);
+    assert!(
+        parser
+            .screen()
+            .contents()
+            .contains("Up/Down Scroll")
+    );
+    writer
+        .write_all(b"\x1b[F")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Run demo help",
+        None,
+    );
+    settle(&rx, &mut parser, &mut bytes);
+    let bottom = parser
+        .screen()
+        .contents();
+    // Up must work immediately after End (not saturate).
+    writer
+        .write_all(b"\x1b[A")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    settle(&rx, &mut parser, &mut bytes);
+    ::std::assert_ne!(
+        parser
+            .screen()
+            .contents(),
+        bottom
+    );
+    writer
+        .write_all(b"\x1b[B")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    settle(&rx, &mut parser, &mut bytes);
+    assert_eq!(
+        parser
+            .screen()
+            .contents(),
+        bottom
+    );
+    // Mouse wheel can also move both ways at the bottom.
+    writer
+        .write_all(b"\x1b[<64;90;8M")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    settle(&rx, &mut parser, &mut bytes);
+    ::std::assert_ne!(
+        parser
+            .screen()
+            .contents(),
+        bottom
+    );
+    writer
+        .write_all(b"\x1b[<65;90;8M")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    settle(&rx, &mut parser, &mut bytes);
+    assert_eq!(
+        parser
+            .screen()
+            .contents(),
+        bottom
+    );
+    writer
+        .write_all(b"\x1b[5~")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    settle(&rx, &mut parser, &mut bytes);
+    ::std::assert_ne!(
+        parser
+            .screen()
+            .contents(),
+        bottom
+    );
+    writer
+        .write_all(b"\x1b[H")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    settle(&rx, &mut parser, &mut bytes);
+    assert!(
+        parser
+            .screen()
+            .contents()
+            .contains("Usage:")
+    );
+    parser.set_size(
+        NonZeroU16::new(40).unwrap(),
+        NonZeroU16::new(120).unwrap(),
+    );
+    assert!(
+        Command::new("stty")
+            .args(["-F", &tty, "rows", "40"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    settle(&rx, &mut parser, &mut bytes);
+    writer
+        .write_all(b"\x1b")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Get started",
+        None,
+    );
     writer
         .write_all(b"j\r")
         .unwrap();
@@ -238,6 +425,51 @@ fn welcome_guide_and_form_share_session() {
         &mut bytes,
         "Product name",
         None,
+    );
+    writer
+        .write_all(b"discarded\r")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Product target",
+        None,
+    );
+    writer
+        .write_all(b"\x1b")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Get started",
+        None,
+    );
+    writer
+        .write_all(b"\r")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Product name",
+        None,
+    );
+    assert!(
+        !parser
+            .screen()
+            .contents()
+            .contains("discarded")
     );
     writer
         .write_all(b"abc\r")

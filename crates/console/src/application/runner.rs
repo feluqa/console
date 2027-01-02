@@ -240,7 +240,7 @@ fn dispatch(
                 profile.id,
                 command_context,
             )?;
-            dispatch(
+            match dispatch(
                 profile,
                 false,
                 &words,
@@ -248,7 +248,15 @@ fn dispatch(
                 command_context,
                 notice,
                 true,
-            )?;
+            ) {
+                Ok(()) => {}
+                Err(error)
+                    if error.returns_to_menu() =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            }
             if !terminal::screen::complete()? {
                 return Ok(());
             }

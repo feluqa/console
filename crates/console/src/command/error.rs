@@ -24,6 +24,7 @@ pub enum Kind {
 #[derive(Clone, Debug)]
 pub struct Error {
     kind: Kind,
+    back_to_menu: bool,
     message: String,
     hint: Option<String>,
     path: Vec<String>,
@@ -45,6 +46,17 @@ impl Error {
     ) -> Self {
         Self::new(Kind::Cancelled, message)
     }
+    /// Unwind only the active human command to its menu.
+    pub(crate) fn back_to_menu() -> Self {
+        let mut error = Self::cancelled("Cancelled");
+        error.back_to_menu = true;
+        error
+    }
+
+    pub(crate) fn returns_to_menu(&self) -> bool {
+        self.back_to_menu
+    }
+
     /// Initialize a typed diagnostic.
     fn new(
         kind: Kind,
@@ -52,6 +64,7 @@ impl Error {
     ) -> Self {
         Self {
             kind,
+            back_to_menu: false,
             message: message.into(),
             hint: None,
             path: Vec::new(),

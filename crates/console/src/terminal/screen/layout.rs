@@ -396,67 +396,137 @@ fn field_lines(
     focus
 }
 
-/// Keep the essential keys visible on narrow screens.
-fn footer_hints(
+/// Give the entire page room without clipping small terminals.
+pub(super) fn padded(area: Rect) -> Rect {
+    let horizontal =
+        if area.width >= 16 { 2 } else { 0 };
+    let vertical = if area.height >= 8 { 1 } else { 0 };
+    Rect::new(
+        area.x + horizontal,
+        area.y + vertical,
+        area.width
+            .saturating_sub(horizontal * 2),
+        area.height
+            .saturating_sub(vertical * 2),
+    )
+}
+
+/// Draw a full-width shortcut bar, reserving its rows.
+pub(super) fn draw_footer(
+    frame: &mut Frame<'_>,
+    area: Rect,
     active: Option<&FieldView>,
-    width: usize,
     menu: bool,
     can_go_back: bool,
     confirming: bool,
-) -> String {
-    let hints: &[&str] = match active {
-        Some(_) if confirming => &[
-            "Up/Down Choose",
-            "Esc Stay",
-            "Enter Confirm",
-        ],
-        Some(_) if menu => &[
-            "Up/Down Navigate",
-            "Enter Select",
-            "Ctrl+C Cancel",
-        ],
-        Some(field) if field.multiple => &[
-            "Up/Down Navigate",
-            "Space Toggle",
-            "Enter Confirm",
-            "Ctrl+C Cancel",
-        ],
-        Some(field)
-            if field
-                .cursor
-                .is_some() =>
+    palette: Palette,
+) -> Rect {
+    if area.height < 3 || area.width < 8 {
+        return area;
+    }
+    let mut hints = Vec::new();
+    if confirming {
+        hints.extend_from_slice(&[
+            ("Up/Down", "Choose"),
+            ("Enter", "Confirm"),
+            ("Esc", "Stay"),
+        ]);
+    } else if let Some(field) = active {
+        if field
+            .cursor
+            .is_some()
         {
-            &[
-                "Left/Right Move",
-                "Enter Confirm",
-                "Ctrl+C Cancel",
-            ]
+            hints.push(("Left/Right", "Move"));
+        } else {
+            hints.push(("Up/Down", "Navigate"));
         }
-        Some(_) => &[
-            "Up/Down Navigate",
-            "Enter Confirm",
-            "Ctrl+C Cancel",
-        ],
-        None if can_go_back => &[
-            "Wheel/Arrows Scroll",
-            "Esc Back",
-            "Enter/q Quit",
-            "Ctrl+C Cancel",
-        ],
-        None => &[
-            "Wheel/Arrows Scroll",
-            "Enter/q Quit",
-            "Ctrl+C Cancel",
-        ],
-    };
-    for offset in 0..hints.len() {
-        let footer = hints[offset..].join("   ");
-        if footer.len() <= width {
-            return footer;
+        if field.multiple {
+            hints.push(("Space", "Toggle"));
+        }
+        hints.push((
+            "Enter",
+            if menu { "Select" } else { "Confirm" },
+        ));
+        if can_go_back && !menu {
+            hints.push(("Esc", "Back"));
+        }
+        hints.push(("Ctrl+C", "Cancel"));
+    } else {
+        hints.extend_from_slice(&[
+            ("Up/Down", "Scroll"),
+            ("Wheel", "Scroll"),
+            ("PgUp/PgDn", "Page"),
+            ("Home/End", "Jump"),
+        ]);
+        if can_go_back {
+            hints.push(("Esc", "Back"));
+        }
+        hints.extend_from_slice(&[
+            ("q/Enter", "Quit"),
+            ("Ctrl+C", "Exit"),
+        ]);
+    }
+    let width = usize::from(area.width);
+    let max_rows =
+        usize::from((area.height / 3).clamp(1, 4));
+    let mut rows = Vec::new();
+    let mut spans = Vec::new();
+    let mut used = 0;
+    for (key, label) in hints {
+        let size = key.len() + 1 + label.len();
+        if !spans.is_empty() && used + 3 + size > width
+        {
+            rows.push(Line::from(::std::mem::take(
+                &mut spans,
+            )));
+            used = 0;
+            if rows.len() == max_rows {
+                break;
+            }
+        }
+        if !spans.is_empty() {
+            spans.push(Span::raw("   "));
+            used += 3;
+        }
+        spans.push(Span::styled(
+            key,
+            palette
+                .plain
+                .add_modifier(Modifier::REVERSED),
+        ));
+        used += key.len();
+        if used + 1 + label.len() <= width {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(
+                label,
+                palette.plain,
+            ));
+            used += 1 + label.len();
         }
     }
-    if confirming { "Enter" } else { "Ctrl+C" }
-        .to_string()
+    if !spans.is_empty() && rows.len() < max_rows {
+        rows.push(Line::from(spans));
+    }
+    let height = rows.len() as u16;
+    frame.render_widget(
+        Paragraph::new(rows),
+        Rect::new(
+            area.x,
+            area.bottom()
+                .saturating_sub(height),
+            area.width,
+            height,
+        ),
+    );
+    let gap =
+        if area.height > height + 3 { 1 } else { 0 };
+    Rect::new(
+        area.x,
+        area.y,
+        area.width,
+        area.height
+            .saturating_sub(height + gap),
+    )
 }
 
 /// Data needed to compose the active content column.
@@ -465,8 +535,6 @@ pub(super) struct Page<'a> {
     pub(super) content: &'a [Content],
     pub(super) active: Option<&'a FieldView>,
     pub(super) menu: bool,
-    pub(super) can_go_back: bool,
-    pub(super) confirming: bool,
     pub(super) scroll: usize,
 }
 
@@ -488,8 +556,6 @@ pub(super) fn draw_content(
         content,
         active,
         menu,
-        can_go_back,
-        confirming,
         scroll,
     } = page;
     if area.width == 0 || area.height == 0 {
@@ -606,14 +672,7 @@ pub(super) fn draw_content(
             );
         }
     }
-    let footer = footer_hints(
-        active,
-        width,
-        menu,
-        can_go_back,
-        confirming,
-    );
-    let visible = height.saturating_sub(1);
+    let visible = height;
     let max_scroll = rows
         .len()
         .saturating_sub(visible);
@@ -636,18 +695,6 @@ pub(super) fn draw_content(
             area.y,
             area.width,
             visible as u16,
-        ),
-    );
-    frame.render_widget(
-        Paragraph::new(Line::styled(
-            footer,
-            palette.muted,
-        )),
-        Rect::new(
-            area.x,
-            area.y + area.height - 1,
-            area.width,
-            1,
         ),
     );
     Viewport {
@@ -757,8 +804,6 @@ mod tests {
                             content: &content,
                             active: None,
                             menu: false,
-                            can_go_back: false,
-                            confirming: false,
                             scroll: 0,
                         },
                         Palette::new(false),
