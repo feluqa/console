@@ -2,6 +2,7 @@
 
 mod editor;
 mod fields;
+pub(super) use fields::ConfirmField;
 pub(super) mod options;
 use self::options::{
     Confirm, MultiSelect, Select, TextInput,

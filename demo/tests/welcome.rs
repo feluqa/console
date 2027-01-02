@@ -110,6 +110,21 @@ fn welcome_guide_and_form_share_session() {
         "Get started",
         None,
     );
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Ctrl+C Cancel",
+        None,
+    );
+    assert_eq!(
+        parser
+            .screen()
+            .cell(39, 0)
+            .unwrap()
+            .bgcolor(),
+        ::vt100::Color::Rgb(13, 17, 23)
+    );
     let transcript = String::from_utf8_lossy(&bytes);
     let tty = String::from(
         transcript
@@ -165,6 +180,32 @@ fn welcome_guide_and_form_share_session() {
         Some(true),
     );
     writer
+        .write_all(b"q")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Do you want to exit?",
+        None,
+    );
+    writer
+        .write_all(b"\r")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Development guide",
+        None,
+    );
+    writer
         .write_all(b"\x1b")
         .unwrap();
     writer
@@ -178,6 +219,13 @@ fn welcome_guide_and_form_share_session() {
         "Get started",
         None,
     );
+    writer
+        .write_all(b"\x1b")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    thread::sleep(Duration::from_millis(100));
     writer
         .write_all(b"\r")
         .unwrap();
@@ -230,6 +278,19 @@ fn welcome_guide_and_form_share_session() {
     );
     writer
         .write_all(b"\x03")
+        .unwrap();
+    writer
+        .flush()
+        .unwrap();
+    await_text(
+        &rx,
+        &mut parser,
+        &mut bytes,
+        "Do you want to exit?",
+        None,
+    );
+    writer
+        .write_all(b"y")
         .unwrap();
     writer
         .flush()

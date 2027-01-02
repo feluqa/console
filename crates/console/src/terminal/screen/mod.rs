@@ -8,12 +8,16 @@ use self::layout::{
     Page, Palette, draw_content, regions,
 };
 use self::model::Content;
-use crate::terminal::prompt::{Action, Field};
+use crate::terminal::prompt::options::Confirm;
+use crate::terminal::prompt::{
+    Action, ConfirmField, Field,
+};
 use crate::{Error, Welcome};
 use ::crossterm::cursor::{MoveTo, Show};
 use ::crossterm::event::{
-    self, Event, KeyCode, KeyEvent, KeyEventKind,
-    KeyModifiers,
+    self, DisableMouseCapture, EnableMouseCapture,
+    Event, KeyCode, KeyEvent, KeyEventKind,
+    KeyModifiers, MouseEventKind,
 };
 use ::crossterm::terminal::{
     self as tty, Clear, ClearType,
@@ -44,7 +48,10 @@ struct Screen {
     content: Vec<Content>,
     field: Option<FieldView>,
     menu: bool,
+    can_go_back: bool,
+    confirming: bool,
     scroll: usize,
+    page_rows: usize,
     color: bool,
     #[cfg(feature = "graphics")]
     logo: Option<::image::DynamicImage>,
@@ -59,6 +66,7 @@ impl Drop for Screen {
         let _ = ::crossterm::execute!(
             self.terminal
                 .backend_mut(),
+            DisableMouseCapture,
             LeaveAlternateScreen,
             Show
         );
@@ -93,7 +101,10 @@ impl Screen {
             content: Vec::new(),
             field: None,
             menu: true,
+            can_go_back: false,
+            confirming: false,
             scroll: 0,
+            page_rows: 1,
             color,
             #[cfg(feature = "graphics")]
             logo,
@@ -106,6 +117,7 @@ impl Screen {
                 .terminal
                 .backend_mut(),
             EnterAlternateScreen,
+            EnableMouseCapture,
             Clear(ClearType::All),
             MoveTo(0, 0)
         )
@@ -134,6 +146,13 @@ impl Screen {
         let mut image_error: Option<Error> = None;
         self.terminal
             .draw(|frame| {
+                let area = frame.area();
+                frame
+                    .buffer_mut()
+                    .set_style(
+                        area,
+                        palette.background,
+                    );
                 #[cfg(feature = "graphics")]
                 let has_image = self.color
                     && self
@@ -191,7 +210,7 @@ impl Screen {
                 }
                 #[cfg(not(feature = "graphics"))]
                 let _ = image;
-                draw_content(
+                let viewport = draw_content(
                     frame,
                     body,
                     Page {
@@ -203,10 +222,18 @@ impl Screen {
                             .field
                             .as_ref(),
                         menu: self.menu,
+                        can_go_back: self.can_go_back,
+                        confirming: self.confirming,
                         scroll: self.scroll,
                     },
                     palette,
                 );
+                self.scroll = viewport.offset;
+                self.page_rows = if viewport.rows == 0 {
+                    1
+                } else {
+                    viewport.rows
+                };
             })
             .map_err(io_error)?;
         #[cfg(feature = "graphics")]
@@ -214,6 +241,64 @@ impl Screen {
             return Err(error);
         }
         Ok(())
+    }
+
+    // The shared confirmation field leaves the original
+    // field and its editing state untouched.
+    fn confirm_exit(&mut self) -> Result<bool, Error> {
+        let previous = self
+            .field
+            .take();
+        let menu = self.menu;
+        self.menu = false;
+        self.confirming = true;
+        let config = Confirm {
+            label: "Do you want to exit?",
+            default: false,
+            hint: None,
+        };
+        let mut field = ConfirmField::new(config);
+        let answer = loop {
+            self.field = Some(field.snapshot(
+                "Do you want to exit?",
+                None,
+            ));
+            let key = match self.key() {
+                Ok(key) => key,
+                Err(error) => break Err(error),
+            };
+            if cancel(key) {
+                continue;
+            }
+            if key.code == KeyCode::Esc {
+                break Ok(false);
+            }
+            if let Action::Submit(answer) =
+                field.key(key)
+            {
+                break Ok(answer);
+            }
+        };
+        self.field = previous;
+        self.menu = menu;
+        self.confirming = false;
+        answer
+    }
+
+    fn interaction_key(
+        &mut self,
+    ) -> Result<KeyEvent, Error> {
+        loop {
+            let key = self.key()?;
+            if !cancel(key) {
+                return Ok(key);
+            }
+            if self.confirm_exit()? {
+                return Err(Error::cancelled(
+                    "Cancelled",
+                ));
+            }
+        }
     }
 
     fn key(&mut self) -> Result<KeyEvent, Error> {
@@ -227,6 +312,39 @@ impl Screen {
             }
             match event::read().map_err(io_error)? {
                 Event::Resize(_, _) => self.draw()?,
+                Event::Mouse(mouse) => {
+                    let direction = match mouse.kind {
+                        MouseEventKind::ScrollDown => {
+                            KeyCode::Down
+                        }
+                        MouseEventKind::ScrollUp => {
+                            KeyCode::Up
+                        }
+                        _ => continue,
+                    };
+                    if let Some(field) = &self.field {
+                        if !field
+                            .choices
+                            .is_empty()
+                        {
+                            return Ok(KeyEvent::new(
+                                direction,
+                                KeyModifiers::NONE,
+                            ));
+                        }
+                    } else {
+                        self.scroll = if direction
+                            == KeyCode::Down
+                        {
+                            self.scroll
+                                .saturating_add(3)
+                        } else {
+                            self.scroll
+                                .saturating_sub(3)
+                        };
+                        self.draw()?;
+                    }
+                }
                 Event::Key(key)
                     if key.kind
                         != KeyEventKind::Release =>
@@ -291,11 +409,10 @@ fn with<T>(
 }
 
 fn cancel(key: KeyEvent) -> bool {
-    key.code == KeyCode::Esc
-        || (key.code == KeyCode::Char('c')
-            && key
-                .modifiers
-                .contains(KeyModifiers::CONTROL))
+    key.code == KeyCode::Char('c')
+        && key
+            .modifiers
+            .contains(KeyModifiers::CONTROL)
 }
 
 /// Switch the current action while preserving identity.
@@ -307,6 +424,7 @@ pub(crate) fn choose(
             .content
             .clear();
         screen.menu = true;
+        screen.can_go_back = true;
         screen.scroll = 0;
         let mut index = 0;
         loop {
@@ -327,12 +445,7 @@ pub(crate) fn choose(
                 );
             }
             screen.field = Some(field);
-            let key = screen.key()?;
-            if cancel(key) {
-                return Err(Error::cancelled(
-                    "Cancelled",
-                ));
-            }
+            let key = screen.interaction_key()?;
             match key.code {
                 KeyCode::Enter => {
                     screen.field = None;
@@ -359,16 +472,15 @@ pub(crate) fn complete() -> Result<bool, Error> {
         screen.field = None;
         screen.scroll = 0;
         loop {
-            let key = screen.key()?;
+            let key = screen.interaction_key()?;
             match key.code {
-                KeyCode::Esc => return Ok(true),
-                KeyCode::Char('q') | KeyCode::Enter => {
-                    return Ok(false);
+                KeyCode::Esc if screen.can_go_back => {
+                    return Ok(true);
                 }
-                _ if cancel(key) => {
-                    return Err(Error::cancelled(
-                        "Cancelled",
-                    ));
+                KeyCode::Char('q') | KeyCode::Enter => {
+                    if screen.confirm_exit()? {
+                        return Ok(false);
+                    }
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
                     screen.scroll = screen
@@ -383,12 +495,16 @@ pub(crate) fn complete() -> Result<bool, Error> {
                 KeyCode::PageDown => {
                     screen.scroll = screen
                         .scroll
-                        .saturating_add(10);
+                        .saturating_add(
+                            screen.page_rows,
+                        );
                 }
                 KeyCode::PageUp => {
                     screen.scroll = screen
                         .scroll
-                        .saturating_sub(10);
+                        .saturating_sub(
+                            screen.page_rows,
+                        );
                 }
                 KeyCode::Home => screen.scroll = 0,
                 KeyCode::End => {
@@ -459,12 +575,7 @@ fn field_in_screen<F: Field>(
             let mut view = field.snapshot(label, hint);
             view.error = error.take();
             screen.field = Some(view);
-            let key = screen.key()?;
-            if cancel(key) {
-                return Err(Error::cancelled(
-                    "Cancelled",
-                ));
-            }
+            let key = screen.interaction_key()?;
             match field.key(key) {
                 Action::Edit => {}
                 Action::Invalid(message) => {
@@ -502,6 +613,7 @@ pub(crate) fn handoff<T>(
         screen
             .terminal
             .backend_mut(),
+        DisableMouseCapture,
         LeaveAlternateScreen,
         Show
     )
@@ -513,6 +625,7 @@ pub(crate) fn handoff<T>(
             .terminal
             .backend_mut(),
         EnterAlternateScreen,
+        EnableMouseCapture,
         Clear(ClearType::All),
         MoveTo(0, 0)
     )

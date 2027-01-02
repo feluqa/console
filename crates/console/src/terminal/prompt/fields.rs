@@ -223,11 +223,13 @@ impl Field for SelectField<'_> {
 }
 
 /// A yes/no question with a typed boolean answer.
-pub(super) struct ConfirmField {
+pub(in crate::terminal) struct ConfirmField {
     selected: bool,
 }
 impl ConfirmField {
-    pub(super) fn new(config: Confirm<'_>) -> Self {
+    pub(in crate::terminal) fn new(
+        config: Confirm<'_>,
+    ) -> Self {
         Self {
             selected: config.default,
         }
@@ -319,6 +321,7 @@ impl Field for MultiField<'_> {
             .join(", ");
         let mut view =
             FieldView::new(label, hint, answer);
+        view.multiple = true;
         for (i, value) in self
             .config
             .options

@@ -155,12 +155,14 @@ impl Raster {
                             Color::Rgb(c[0], c[1], c[2])
                         },
                     ));
-                    cell.set_bg(bg.map_or(
-                        Color::Reset,
-                        |c| {
-                            Color::Rgb(c[0], c[1], c[2])
-                        },
-                    ));
+                    if let ::std::option::Option::Some(
+                        c,
+                    ) = bg
+                    {
+                        cell.set_bg(Color::Rgb(
+                            c[0], c[1], c[2],
+                        ));
+                    }
                 }
             }
         }

@@ -85,6 +85,7 @@ pub(super) fn regions(
 
 #[derive(Clone, Copy)]
 pub(super) struct Palette {
+    pub(super) background: Style,
     accent: Style,
     muted: Style,
     green: Style,
@@ -103,12 +104,18 @@ impl Palette {
             }
         };
         Self {
+            background: if color {
+                Style::default()
+                    .bg(Color::Rgb(13, 17, 23))
+            } else {
+                Style::default()
+            },
             accent: tone(Color::Rgb(40, 200, 184)),
             muted: tone(Color::Rgb(165, 170, 178)),
             green: tone(Color::Rgb(75, 205, 130)),
             warning: tone(Color::Rgb(245, 190, 76)),
             error: tone(Color::Rgb(241, 111, 111)),
-            plain: Style::default(),
+            plain: tone(Color::Rgb(230, 237, 243)),
         }
     }
 }
@@ -389,13 +396,84 @@ fn field_lines(
     focus
 }
 
+/// Keep the essential keys visible on narrow screens.
+fn footer_hints(
+    active: Option<&FieldView>,
+    width: usize,
+    menu: bool,
+    can_go_back: bool,
+    confirming: bool,
+) -> String {
+    let hints: &[&str] = match active {
+        Some(_) if confirming => &[
+            "Up/Down Choose",
+            "Esc Stay",
+            "Enter Confirm",
+        ],
+        Some(_) if menu => &[
+            "Up/Down Navigate",
+            "Enter Select",
+            "Ctrl+C Cancel",
+        ],
+        Some(field) if field.multiple => &[
+            "Up/Down Navigate",
+            "Space Toggle",
+            "Enter Confirm",
+            "Ctrl+C Cancel",
+        ],
+        Some(field)
+            if field
+                .cursor
+                .is_some() =>
+        {
+            &[
+                "Left/Right Move",
+                "Enter Confirm",
+                "Ctrl+C Cancel",
+            ]
+        }
+        Some(_) => &[
+            "Up/Down Navigate",
+            "Enter Confirm",
+            "Ctrl+C Cancel",
+        ],
+        None if can_go_back => &[
+            "Wheel/Arrows Scroll",
+            "Esc Back",
+            "Enter/q Quit",
+            "Ctrl+C Cancel",
+        ],
+        None => &[
+            "Wheel/Arrows Scroll",
+            "Enter/q Quit",
+            "Ctrl+C Cancel",
+        ],
+    };
+    for offset in 0..hints.len() {
+        let footer = hints[offset..].join("   ");
+        if footer.len() <= width {
+            return footer;
+        }
+    }
+    if confirming { "Enter" } else { "Ctrl+C" }
+        .to_string()
+}
+
 /// Data needed to compose the active content column.
 pub(super) struct Page<'a> {
     pub(super) welcome: Option<&'a Welcome>,
     pub(super) content: &'a [Content],
     pub(super) active: Option<&'a FieldView>,
     pub(super) menu: bool,
+    pub(super) can_go_back: bool,
+    pub(super) confirming: bool,
     pub(super) scroll: usize,
+}
+
+/// Measured viewport after the layout has been clamped.
+pub(super) struct Viewport {
+    pub(super) offset: usize,
+    pub(super) rows: usize,
 }
 
 /// Render the current action inside its allocated area.
@@ -404,23 +482,31 @@ pub(super) fn draw_content(
     area: Rect,
     page: Page<'_>,
     palette: Palette,
-) {
+) -> Viewport {
     let Page {
         welcome,
         content,
         active,
         menu,
+        can_go_back,
+        confirming,
         scroll,
     } = page;
     if area.width == 0 || area.height == 0 {
-        return;
+        return Viewport {
+            offset: scroll,
+            rows: 0,
+        };
     }
     if area.height <= 2 || area.width < 8 {
         frame.render_widget(
             Paragraph::new("Resize terminal"),
             area,
         );
-        return;
+        return Viewport {
+            offset: scroll,
+            rows: 0,
+        };
     }
     let width = usize::from(area.width);
     let height = usize::from(area.height);
@@ -520,11 +606,13 @@ pub(super) fn draw_content(
             );
         }
     }
-    let footer = if active.is_some() {
-        "Esc Cancel"
-    } else {
-        "Esc Back   q Quit"
-    };
+    let footer = footer_hints(
+        active,
+        width,
+        menu,
+        can_go_back,
+        confirming,
+    );
     let visible = height.saturating_sub(1);
     let max_scroll = rows
         .len()
@@ -562,6 +650,14 @@ pub(super) fn draw_content(
             1,
         ),
     );
+    Viewport {
+        offset: if active.is_some() {
+            scroll
+        } else {
+            start
+        },
+        rows: visible,
+    }
 }
 
 #[cfg(test)]
@@ -661,6 +757,8 @@ mod tests {
                             content: &content,
                             active: None,
                             menu: false,
+                            can_go_back: false,
+                            confirming: false,
                             scroll: 0,
                         },
                         Palette::new(false),

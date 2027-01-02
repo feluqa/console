@@ -166,7 +166,13 @@ impl Terminal {
     }
 
     fn finish(mut self, cancel: bool) -> String {
-        self.send(if cancel { b"\x03" } else { b"\r" });
+        if cancel {
+            self.send(b"\x03");
+            self.wait("Do you want to exit?");
+            self.send(b"y");
+        } else {
+            self.send(b"\r");
+        }
         let exit = self
             .child
             .wait()
@@ -221,6 +227,19 @@ fn disabled_options_are_not_selectable() {
 #[test]
 fn cancellation_is_rendered_once() {
     let mut terminal = Terminal::new(false);
+    let view = terminal.wait("Ctrl+C Cancel");
+    assert!(!view.contains("Esc Cancel"));
+    assert_eq!(
+        terminal
+            .parser
+            .screen()
+            .cell(39, 0)
+            .unwrap()
+            .bgcolor(),
+        ::vt100::Color::Default
+    );
+    terminal.send(b"\x1b");
+    ::std::thread::sleep(Duration::from_millis(100));
     terminal.send(b"Alice\r");
     terminal.wait("Product target");
     let receipt = terminal.finish(true);
@@ -231,6 +250,21 @@ fn cancellation_is_rendered_once() {
         1
     );
     assert!(receipt.is_ascii());
+}
+
+#[test]
+fn refusing_exit_preserves_text() {
+    let mut terminal = Terminal::new(false);
+    terminal.send(b"Alic");
+    terminal.wait("Alic");
+    terminal.send(b"\x03");
+    terminal.wait("Do you want to exit?");
+    terminal.send(b"\r");
+    terminal.wait("Alic");
+    terminal.send(b"e\r");
+    let view = terminal.wait("Product target");
+    assert!(view.contains("Alice"));
+    let _receipt = terminal.finish(true);
 }
 
 #[test]

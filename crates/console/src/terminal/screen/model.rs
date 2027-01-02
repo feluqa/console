@@ -15,6 +15,7 @@ pub(in crate::terminal) struct FieldView {
     pub(in crate::terminal) cursor: Option<usize>,
     pub(in crate::terminal) error: Option<String>,
     pub(in crate::terminal) accepted: bool,
+    pub(in crate::terminal) multiple: bool,
 }
 
 #[derive(Clone)]
@@ -45,6 +46,7 @@ impl FieldView {
             cursor: ::std::option::Option::None,
             error: ::std::option::Option::None,
             accepted: false,
+            multiple: false,
         }
     }
 
